@@ -1,0 +1,7 @@
+# Windows scripts must keep CRLF line endings in every checkout (cmd.exe
+# misparses labels and the embedded PowerShell payload with LF endings).
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
+*.pdf  binary

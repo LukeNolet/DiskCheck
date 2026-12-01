@@ -1,0 +1,1 @@
+fix(disk-health): fix Event Log 250-event crowding via FilterXml, stderr NativeCommandError traps, standalone shared/ fallback, UInt64 SMART parsing, locale-independent BitLocker CIM, OperationalStatus checks, and v2.3.83 version/changelog sync
