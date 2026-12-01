@@ -4,6 +4,27 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-01
+
+Final re-audit.
+
+### Fixed
+- **Dirty bit readable on every display language.** When `Win32_Volume` does not report
+  `DirtyBitSet`, the check asked `fsutil dirty query` and could only read its English
+  text, so on other languages the dirty bit showed as "not verified" (a warning). It now
+  asks the file system directly with `FSCTL_IS_VOLUME_DIRTY` first (new
+  `Get-VolumeDirtyBitNative`; source shown as `FSCTL`), and the English `fsutil` text
+  is only the last resort.
+- **Shared launcher (Powershell-sub-components 1.3.6): the exit code survives UAC.** Started
+  without Administrator rights, the first window used to end with `0` as soon as the
+  elevated window opened. It now waits for the elevated run and ends with its exit code
+  (Ctrl+C there gives `1`). After a hand-off to Windows Terminal the code cannot be read
+  and `0` is returned; add `/NoWT` when a script needs it.
+- **Temporary files after Ctrl+C.** Answering `Y` to "Terminate batch job (Y/N)?" left
+  `tk_paused_*` / `tk_replay_*` files in `%TEMP%`; each run now deletes the toolkit's own
+  temp files that are more than a day old. `Toolkit-Activity` 1.0.3 waits up to 3 seconds
+  for a program stopped by Ctrl+C before deleting its `tk_proc_*` output files.
+
 ## [3.2.0] - 2026-12-01
 
 ### Fixed

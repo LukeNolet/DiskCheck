@@ -3,7 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Safe Disk Health Check - read-only disk and storage check for Windows 10/11
 :: File    : Invoke-SafeDiskHealthCheck.cmd (standalone, no other files needed)
-:: Version : 3.2.0
+:: Version : 3.3.0
 :: Runtime : PowerShell 7.x when installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Help    : Invoke-SafeDiskHealthCheck.cmd /?
 :: Source  : the PowerShell below is generated from components\ by
@@ -11,8 +11,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Safe Disk Health Check - read-only"
-set "TOOL_VERSION=3.2.0"
-set "TOOL_TITLE=Safe Disk Health Check v3.2.0"
+set "TOOL_VERSION=3.3.0"
+set "TOOL_TITLE=Safe Disk Health Check v3.3.0"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to read disk reliability counters, the NTFS"
 set "TOOL_ADMIN_REASON2=dirty bit, BitLocker and storage events, and to run chkdsk /scan. Nothing is changed."
 set "TOOL_UAC_DEFAULT=Y"
@@ -171,13 +171,17 @@ if not "%ERRORLEVEL%"=="1" (
   "Set-StrictMode -Version 2.0; $sp = $env:SCRIPT_PATH; if ([string]::IsNullOrWhiteSpace($sp) -or -not (Test-Path -LiteralPath $sp) -or $sp.IndexOf([char]34) -ge 0) { exit 1 }; $q = [char]34; $inner = $q + $sp + $q + $env:TK_FWD;" ^
   "if ($env:TOOLKIT_SKIP_WT_PROMPT -eq '1') { $inner += ' /NoWT' }; if (-not [string]::IsNullOrEmpty($env:TOOLKIT_POSITIONAL1)) { $inner += ' ' + $q + $env:TOOLKIT_POSITIONAL1 + $q + $env:TOOLKIT_POSITIONAL_REST };" ^
   "$cmdExe = Join-Path ([Environment]::SystemDirectory) 'cmd.exe';" ^
-  "try { Start-Process -FilePath $cmdExe -ArgumentList ('/d /c ' + $q + $inner + $q) -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
-if not "%ERRORLEVEL%"=="0" (
+  "try { $p = Start-Process -FilePath $cmdExe -ArgumentList ('/d /c ' + $q + $inner + $q) -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -PassThru -ErrorAction Stop } catch { exit 1223 };" ^
+  "if ($null -eq $p) { exit 0 }; try { $null = $p.Handle; Write-Host '[INFO] Running in the elevated window. This window closes when it finishes.'; $p.WaitForExit(); $c = $p.ExitCode } catch { $c = 0 }; if ($null -eq $c -or [int]$c -eq 1223) { $c = 1 }; exit [int]$c"
+set "TK_ELEV_EXIT=%ERRORLEVEL%"
+if "%TK_ELEV_EXIT%"=="1223" (
     echo [ERROR] UAC elevation was cancelled, unavailable, or failed.
     pause
     exit /b 1
 )
-exit /b 0
+:: The elevated window's exit code (0 when it handed off to Windows Terminal; see README)
+if "%TK_ELEV_EXIT%"=="-1073741510" set "TK_ELEV_EXIT=1"
+exit /b %TK_ELEV_EXIT%
 
 :TK_ADMIN_OK
 :: 2. WINDOWS TERMINAL HANDOFF (keeps elevation; /NoWT or /NonInteractive skip it)
@@ -206,6 +210,7 @@ call :TOOL_ADAPTER
 if not exist "%PS_EXE%" set "PS_EXE=%PS5_EXE%"
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
   "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Host ('[ERROR] PowerShell is running in ' + $ExecutionContext.SessionState.LanguageMode + ' mode (an AppLocker or Windows Defender Application Control policy). This tool needs FullLanguage mode; ask the administrator of this PC to allow it.') -ForegroundColor Red; exit 1 };" ^
+  "try { $tp = [System.IO.Path]::GetTempPath(); $old = [DateTime]::Now.AddDays(-1); foreach ($pat in @('tk_paused_*.tmp', 'tk_replay_*.txt', 'tk_proc_*.out', 'tk_proc_*.err')) { foreach ($f in [System.IO.Directory]::GetFiles($tp, $pat)) { if ([System.IO.File]::GetLastWriteTime($f) -lt $old) { try { [System.IO.File]::Delete($f) } catch {} } } } } catch {};" ^
   "$global:TOOLKIT_EXIT_CODE = $null; try { if (-not [string]::IsNullOrWhiteSpace($env:TOOL_TITLE)) { $Host.UI.RawUI.WindowTitle = $env:TOOL_TITLE } } catch {}; $p = $env:SCRIPT_PATH;" ^
   "$lines = [System.IO.File]::ReadAllLines($p, [System.Text.Encoding]::ASCII); $m = '#' + '===PS1_START==='; $idx = [Array]::IndexOf($lines, $m);" ^
   "if ($idx -lt 0) { [Console]::Error.WriteLine('[ERROR] Embedded payload marker not found.'); exit 1 }; $code = ($lines[($idx + 1)..($lines.Length - 1)] -join [Environment]::NewLine);" ^
@@ -907,7 +912,7 @@ function Exit-ToolkitSessionGuards {
 # >>> COMPONENT components/shared/Toolkit-Activity.ps1
 # ============================================================================
 # Component : Toolkit-Activity
-# Version   : 1.0.2
+# Version   : 1.0.3
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: optional console/Toolkit-SessionGuards.ps1 (Set-ToolkitTaskbarProgress,
 #             used for the Windows Terminal tab/taskbar indicator when loaded)
@@ -1470,6 +1475,11 @@ function Invoke-ToolkitProcessWithActivity {
     } finally {
         Clear-ToolkitActivityStatus
         if ($null -ne $fs) { try { $fs.Dispose() } catch {} }
+        # Ctrl+C reaches the program too; give it a moment to exit, so its redirected
+        # output files are no longer open and can be deleted below.
+        if ($null -ne $proc -and -not $proc.HasExited) {
+            try { [void]$proc.WaitForExit(3000) } catch {}
+        }
         if ($null -ne $proc -and -not $proc.HasExited) {
             Write-Host ('[WARN] ' + $Label + ' is still running in the background (process id ' + $proc.Id + '). Let it finish before running repairs again.') -ForegroundColor Yellow
         }
@@ -2030,7 +2040,7 @@ function Get-ToolkitBitLockerState {
 # >>> COMPONENT components/Check-PhysicalDisks.ps1
 # ============================================================================
 # Component : Check-PhysicalDisks
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : List physical disks (Get-PhysicalDisk) and classify their health.
@@ -2063,7 +2073,7 @@ function Get-DiskHealthLevel {
 # >>> COMPONENT components/Check-StorageReliability.ps1
 # ============================================================================
 # Component : Check-StorageReliability
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Read the storage reliability counters (Get-StorageReliabilityCounter)
@@ -2107,18 +2117,68 @@ function Get-DiskReliabilityLevel {
 # >>> COMPONENT components/Check-VolumesDirtyBit.ps1
 # ============================================================================
 # Component : Check-VolumesDirtyBit
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Fixed volumes with a drive letter: file system, free space and the
-#             dirty bit (Win32_Volume.DirtyBitSet, with "fsutil dirty query" as
-#             a fallback when WMI does not report it). Read-only.
+#             dirty bit (Win32_Volume.DirtyBitSet; when WMI does not report it,
+#             FSCTL_IS_VOLUME_DIRTY, which reads the same in every language, and
+#             "fsutil dirty query" text on English Windows last). Read-only.
 # ============================================================================
 Set-StrictMode -Version 2.0
 
+function Get-VolumeDirtyBitNative {
+    # Asks the file system directly with FSCTL_IS_VOLUME_DIRTY (DeviceIoControl on the
+    # volume handle \\.\C:). The answer is a flag, not text, so it is the same in every
+    # display language. Needs Administrator to open the volume. Returns $true, $false,
+    # or $null when the volume cannot be opened or the call fails.
+    param([string]$DriveLetter)
+    $dl = ([string]$DriveLetter).Trim().TrimEnd('\')
+    if ($dl -notmatch '^[A-Za-z]:$') { return $null }
+    try {
+        if (-not ('DiskCheck.VolumeDirtyNative' -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace DiskCheck {
+    public static class VolumeDirtyNative {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr inBuf, uint inSize, out uint outBuf, uint outSize, out uint returned, IntPtr overlapped);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr h);
+        // Returns 1 dirty, 0 clean, -1 when the volume could not be opened or queried.
+        public static int Query(string volumePath) {
+            const uint GENERIC_READ = 0x80000000, SHARE_RW = 0x3, OPEN_EXISTING = 3;
+            const uint FSCTL_IS_VOLUME_DIRTY = 0x00090078, VOLUME_IS_DIRTY = 0x1;
+            IntPtr h = CreateFileW(volumePath, GENERIC_READ, SHARE_RW, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) { return -1; }
+            try {
+                uint flags, got;
+                if (!DeviceIoControl(h, FSCTL_IS_VOLUME_DIRTY, IntPtr.Zero, 0, out flags, 4, out got, IntPtr.Zero) || got < 4) { return -1; }
+                return ((flags & VOLUME_IS_DIRTY) != 0) ? 1 : 0;
+            } finally { CloseHandle(h); }
+        }
+    }
+}
+'@
+        }
+        $r = [DiskCheck.VolumeDirtyNative]::Query('\\.\' + $dl.ToUpperInvariant())
+    } catch {
+        Write-ToolkitDebugOnly ('[DEBUG] FSCTL_IS_VOLUME_DIRTY ' + $dl + ' failed: ' + $_.Exception.Message)
+        return $null
+    }
+    Write-ToolkitDebugOnly ('[DEBUG] FSCTL_IS_VOLUME_DIRTY ' + $dl + ' => ' + $r)
+    if ($r -eq 1) { return $true }
+    if ($r -eq 0) { return $false }
+    return $null
+}
+
 function Get-FsutilDirtyState {
-    # fsutil prints "Volume - C: is Dirty" or "Volume - C: is NOT Dirty" on English
-    # Windows. Other languages are not parsed and return $null (unverified).
+    # Last resort, after Win32_Volume and FSCTL_IS_VOLUME_DIRTY. fsutil prints
+    # "Volume - C: is Dirty" or "Volume - C: is NOT Dirty" on English Windows. Other
+    # languages are not parsed and return $null (unverified).
     param([string]$DriveLetter)
     $res = Invoke-ToolkitNativeCommand -FilePath (Join-Path ([Environment]::SystemDirectory) 'fsutil.exe') -Arguments @('dirty', 'query', $DriveLetter)
     $out = ($res.Output -join ' ')
@@ -2141,6 +2201,10 @@ function Get-FixedVolumeDirtySummary {
         $pct    = if ($cap -gt 0) { [math]::Round((($free / $cap) * 100), 1) } else { $null }
         $dirty  = Get-ToolkitSafeProperty -InputObject $v -PropertyName 'DirtyBitSet' -DefaultValue $null
         $source = 'Win32_Volume'
+        if ($null -eq $dirty) {
+            $dirty = Get-VolumeDirtyBitNative -DriveLetter $dl
+            $source = 'FSCTL'
+        }
         if ($null -eq $dirty) {
             $dirty = Get-FsutilDirtyState -DriveLetter $dl
             $source = 'fsutil'
@@ -2172,7 +2236,7 @@ function Get-VolumeHealthLevel {
 # >>> COMPONENT components/Check-BitLockerStatus.ps1
 # ============================================================================
 # Component : Check-BitLockerStatus
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-BitLockerStatus.ps1 (Get-ToolkitBitLockerState)
 # Purpose   : One readable line about BitLocker / device encryption on a volume
@@ -2208,7 +2272,7 @@ function Get-SystemDriveBitLockerSummary {
 # >>> COMPONENT components/Check-StorageEvents.ps1
 # ============================================================================
 # Component : Check-StorageEvents
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : Critical, error and warning events from the storage drivers and
@@ -2245,7 +2309,7 @@ function Get-RecentStorageIoEvents {
 # >>> COMPONENT components/Invoke-OnlineChkdsk.ps1
 # ============================================================================
 # Component : Invoke-OnlineChkdsk
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Activity.ps1
 #             (Invoke-ToolkitProcessWithActivity)
@@ -2287,7 +2351,7 @@ function Invoke-SafeOnlineChkdskScan {
 # >>> COMPONENT components/DiskHealth-Main.ps1
 # ============================================================================
 # Component : DiskHealth-Main
-# Version   : 3.2.0
+# Version   : 3.3.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: every other component embedded in Invoke-SafeDiskHealthCheck.cmd
 # Purpose   : Entry point of the read-only disk health check. Opens the log,

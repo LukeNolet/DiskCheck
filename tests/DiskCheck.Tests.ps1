@@ -2,9 +2,13 @@
 # File      : tests/DiskCheck.Tests.ps1
 # Requires  : Pester 5.3+, Windows PowerShell 5.1 or PowerShell 7.x
 # Purpose   : Unit tests for components\*.ps1 of the Safe Disk Health Check.
-#             Disks, volumes, chkdsk and fsutil are mocked: nothing is scanned.
+#             Disks, volumes, chkdsk and fsutil are mocked (one read-only FSCTL query of the system drive runs on Windows): nothing is scanned.
 # Run       : tests\Invoke-PesterTests.ps1
 # ============================================================================
+
+BeforeDiscovery {
+    $script:OnWindows = ([Environment]::OSVersion.Platform -eq 'Win32NT')
+}
 
 BeforeAll {
     $root = Split-Path -Parent $PSScriptRoot
@@ -59,11 +63,21 @@ Describe 'Get-VolumeHealthLevel' {
 Describe 'Get-FixedVolumeDirtySummary' {
     It 'reports a volume without capacity (locked BitLocker data drive) as "not readable", not 0 percent free' {
         Mock Get-CimInstance { @([pscustomobject]@{ DriveLetter = 'E:'; Capacity = $null; FreeSpace = $null; DirtyBitSet = $null; FileSystem = $null }) }
+        Mock Get-VolumeDirtyBitNative { $null }
         Mock Get-FsutilDirtyState { $null }
         $v = @(Get-FixedVolumeDirtySummary)[0]
         $v.FreePct | Should -BeNullOrEmpty
         $v.DirtySource | Should -Be 'fsutil'
         Get-VolumeHealthLevel -Volume $v | Should -Be 'Warning'
+    }
+    It 'asks the file system (FSCTL) before fsutil text when WMI has no dirty bit' {
+        Mock Get-CimInstance { @([pscustomobject]@{ DriveLetter = 'D:'; Capacity = [double]100GB; FreeSpace = [double]50GB; DirtyBitSet = $null; FileSystem = 'NTFS' }) }
+        Mock Get-VolumeDirtyBitNative { $true }
+        Mock Get-FsutilDirtyState { throw 'must not be called' }
+        $v = @(Get-FixedVolumeDirtySummary)[0]
+        $v.DirtyBitSet | Should -BeTrue
+        $v.DirtySource | Should -Be 'FSCTL'
+        Should -Invoke Get-FsutilDirtyState -Times 0 -Exactly
     }
     It 'computes free percent from bytes' {
         Mock Get-CimInstance { @([pscustomobject]@{ DriveLetter = 'C:'; Capacity = [double]100GB; FreeSpace = [double]25GB; DirtyBitSet = $false; FileSystem = 'NTFS' }) }
@@ -74,6 +88,17 @@ Describe 'Get-FixedVolumeDirtySummary' {
     It 'skips volumes without a drive letter' {
         Mock Get-CimInstance { @([pscustomobject]@{ DriveLetter = $null; Capacity = 1GB; FreeSpace = 1GB; DirtyBitSet = $false; FileSystem = 'NTFS' }) }
         @(Get-FixedVolumeDirtySummary).Count | Should -Be 0
+    }
+}
+
+Describe 'Get-VolumeDirtyBitNative' {
+    It 'refuses anything that is not a drive letter' {
+        Get-VolumeDirtyBitNative -DriveLetter '\\?\Volume{x}' | Should -BeNullOrEmpty
+        Get-VolumeDirtyBitNative -DriveLetter 'CC:' | Should -BeNullOrEmpty
+    }
+    It 'returns $true, $false or $null for the system drive without throwing' -Skip:(-not $script:OnWindows) {
+        $r = Get-VolumeDirtyBitNative -DriveLetter $env:SystemDrive
+        ($null -eq $r -or $r -is [bool]) | Should -BeTrue
     }
 }
 
