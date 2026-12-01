@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-PhysicalDisks
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : List physical disks (Get-PhysicalDisk) and classify their health.
@@ -8,7 +8,7 @@
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-PhysicalDiskSummary {
+function Get-DcPhysicalDiskSummary {
     [object[]]$physDisks = @()
     try {
         $physDisks = @(Get-PhysicalDisk -ErrorAction Stop | Sort-Object -Property DeviceId)
@@ -18,7 +18,7 @@ function Get-PhysicalDiskSummary {
     return $physDisks
 }
 
-function Get-DiskHealthLevel {
+function Get-DcDiskHealthLevel {
     # HealthStatus is Healthy, Warning, Unhealthy or Unknown. Only Unhealthy is
     # critical; Unknown (common on USB bridges and some RAID controllers) is a warning.
     param([string]$HealthStatus)

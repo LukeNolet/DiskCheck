@@ -3,7 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Safe Disk Health Check - read-only disk and storage check for Windows 10/11
 :: File    : Invoke-SafeDiskHealthCheck.cmd (standalone, no other files needed)
-:: Version : 3.3.0
+:: Version : 3.4.0
 :: Runtime : PowerShell 7.x when installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Help    : Invoke-SafeDiskHealthCheck.cmd /?
 :: Source  : the PowerShell below is generated from components\ by
@@ -11,8 +11,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Safe Disk Health Check - read-only"
-set "TOOL_VERSION=3.3.0"
-set "TOOL_TITLE=Safe Disk Health Check v3.3.0"
+set "TOOL_VERSION=3.4.0"
+set "TOOL_TITLE=Safe Disk Health Check v3.4.0"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to read disk reliability counters, the NTFS"
 set "TOOL_ADMIN_REASON2=dirty bit, BitLocker and storage events, and to run chkdsk /scan. Nothing is changed."
 set "TOOL_UAC_DEFAULT=Y"
@@ -262,6 +262,256 @@ if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Host '[ERROR] PowerShell 5.1 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
+# >>> COMPONENT components/shared/Toolkit-DependencyCheck.ps1
+# ============================================================================
+# Component : Toolkit-DependencyCheck
+# Version   : 1.0.0
+# Requires  : Windows PowerShell 5.0 or later or PowerShell 7.x, Set-StrictMode 2.0 safe
+# Depends on: none (runs first, before anything else can fail)
+# Purpose   : Start-of-run dependency check that tells the user what to do.
+#               Test-ToolkitDependencies - Windows build range (with the other edition
+#                   to use when outside it), Server Core, Windows PowerShell / PowerShell
+#                   version and edition, FullLanguage mode, 32-bit process on 64-bit
+#                   Windows, Administrator, required and optional commands, built-in
+#                   modules and System32 programs. Each item is Ok, Info, Warn or Block
+#                   and carries an Action line in plain words.
+#               Get-ToolkitPowerShell7Status - is PowerShell 7 installed where the
+#                   launcher looks for it, is that version still supported, and can it
+#                   be installed safely on this PC (and how).
+#               Write-ToolkitDependencyReport - prints the result: blockers, warnings
+#                   and advice (every Ok line too with -ShowAll).
+#             Read-only. Nothing is installed or changed.
+# Source    : Written for all six tools in Powershell-sub-components- 1.6.0.
+#             PowerShell facts from Microsoft Learn: "Install PowerShell 7 on Windows",
+#             "PowerShell Support Lifecycle", "Differences between Windows PowerShell 5.1
+#             and PowerShell 7.x" (read 2026-12-01).
+# ============================================================================
+Set-StrictMode -Version 2.0
+
+# Supported PowerShell 7 releases and their end of support (PowerShell Support
+# Lifecycle, read 2026-12-01). Update this table when Microsoft publishes a new release.
+$script:ToolkitPs7Support = @(
+    @{ Minor = '7.6'; EndOfSupport = [datetime]'2028-11-14'; Kind = 'LTS' },
+    @{ Minor = '7.5'; EndOfSupport = [datetime]'2026-11-10'; Kind = 'Stable' },
+    @{ Minor = '7.4'; EndOfSupport = [datetime]'2026-11-10'; Kind = 'LTS' }
+)
+$script:ToolkitPs7Recommended = '7.6 (LTS)'
+
+function Get-ToolkitDepOsFacts {
+    # Build, UBR, installation type and architecture from the 64-bit registry view and
+    # the environment, without any other component.
+    $f = [ordered]@{ Build = 0; InstallationType = ''; ProductName = ''; Is64BitOS = [Environment]::Is64BitOperatingSystem; Architecture = '' }
+    try {
+        $view = [Microsoft.Win32.RegistryView]::Default
+        if ([Environment]::Is64BitOperatingSystem) { $view = [Microsoft.Win32.RegistryView]::Registry64 }
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        $k = $base.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+        if ($null -ne $k) {
+            $b = 0
+            if ([int]::TryParse([string]$k.GetValue('CurrentBuildNumber', ''), [ref]$b)) { $f.Build = $b }
+            $f.InstallationType = [string]$k.GetValue('InstallationType', '')
+            $f.ProductName = [string]$k.GetValue('ProductName', '')
+            $k.Close()
+        }
+        $e = $base.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment')
+        if ($null -ne $e) { $f.Architecture = [string]$e.GetValue('PROCESSOR_ARCHITECTURE', ''); $e.Close() }
+        $base.Close()
+    } catch {}
+    if ($f.Build -eq 0) { try { $f.Build = [Environment]::OSVersion.Version.Build } catch {} }
+    if ([string]::IsNullOrEmpty($f.Architecture)) { $f.Architecture = [string]$env:PROCESSOR_ARCHITECTURE }
+    return [PSCustomObject]$f
+}
+
+function Get-ToolkitPowerShell7Status {
+    param([datetime]$Now = (Get-Date))
+    $os = Get-ToolkitDepOsFacts
+    $pf = [string]$env:ProgramW6432
+    if ([string]::IsNullOrEmpty($pf)) { $pf = [string]$env:ProgramFiles }
+    $path = ''
+    if (-not [string]::IsNullOrEmpty($pf)) { $path = Join-Path $pf 'PowerShell\7\pwsh.exe' }
+    $r = [ordered]@{
+        Installed = $false; Path = $path; Version = ''; Supported = $null; EndOfSupport = $null
+        CanInstall = $false; InstallCommand = ''; Advice = ''; Status = 'Info'
+    }
+    if (-not [string]::IsNullOrEmpty($path) -and (Test-Path -LiteralPath $path)) {
+        $r.Installed = $true
+        try { $r.Version = [string](Get-Item -LiteralPath $path).VersionInfo.ProductVersion } catch {}
+        $mm = [regex]::Match([string]$r.Version, '^(\d+\.\d+)')
+        $row = $null
+        if ($mm.Success) { $row = @($script:ToolkitPs7Support | Where-Object { $_.Minor -eq $mm.Groups[1].Value }) | Select-Object -First 1 }
+        if ($null -ne $row) {
+            $r.EndOfSupport = $row.EndOfSupport
+            $r.Supported = ($Now -le $row.EndOfSupport)
+        } elseif ($mm.Success) {
+            $r.Supported = ([version]($mm.Groups[1].Value + '.0') -gt [version]'7.6.0')
+        }
+    }
+    $arch = ([string]$os.Architecture).ToUpperInvariant()
+    $isServer = ([string]$os.InstallationType -like 'Server*')
+    $isCore = ([string]$os.InstallationType -eq 'Server Core')
+    if (-not $os.Is64BitOS -or $arch -eq 'X86') {
+        $r.CanInstall = $false
+        $r.Advice = 'This is 32-bit Windows. Microsoft publishes PowerShell 7 only for x64 and Arm64, so keep using Windows PowerShell 5.1 (the tool supports it).'
+    } else {
+        $r.CanInstall = $true
+        # The launcher looks in the 64-bit Program Files\PowerShell\7 folder, where the MSI installs. Since
+        # 7.6.0 winget installs the MSIX package by default, which goes elsewhere, so the
+        # MSI installer type is asked for explicitly.
+        if ($isServer -and [int]$os.Build -lt 26100) {
+            $r.InstallCommand = 'Download the PowerShell 7.6 MSI (x64 or Arm64) from https://github.com/PowerShell/PowerShell/releases and run it as Administrator (winget is not available on Windows Server 2022 or earlier).'
+        } elseif ($isCore) {
+            $r.InstallCommand = 'Use the PowerShell 7.6 MSI or ZIP package from https://github.com/PowerShell/PowerShell/releases (winget is only included with Desktop Experience).'
+        } else {
+            $r.InstallCommand = 'winget install --id Microsoft.PowerShell --source winget --installer-type wix'
+        }
+        if ($r.Installed -and $r.Supported -eq $false) {
+            $r.Status = 'Warn'
+            $r.Advice = 'PowerShell ' + $r.Version + ' is out of support. Update it to ' + $script:ToolkitPs7Recommended + ', or run the tool with /ForcePS5. Update: ' + $(if ($r.InstallCommand -like 'winget*') { 'winget upgrade --id Microsoft.PowerShell' } else { $r.InstallCommand })
+        } elseif ($r.Installed) {
+            $r.Advice = 'PowerShell ' + $r.Version + ' is installed and supported.'
+        } else {
+            $r.Advice = 'PowerShell 7 is not installed. It is optional: this tool runs on Windows PowerShell 5.1. It is safe to add because it installs side by side and does not replace Windows PowerShell 5.1. To install: ' + $r.InstallCommand
+        }
+    }
+    return [PSCustomObject]$r
+}
+
+function Test-ToolkitDependencies {
+    param(
+        [string]$ToolName = 'This tool',
+        [int]$MinimumBuild = 10240,
+        [int]$MaximumBuild = 0,
+        [string]$OutsideBuildAction = '',
+        [version]$MinimumPSVersion = '5.1',
+        [bool]$AllowServerCore = $true,
+        [bool]$RequireAdmin = $false,
+        [bool]$Require64BitProcess = $false,
+        [string[]]$Commands = @(),
+        [string[]]$OptionalCommands = @(),
+        [string[]]$Modules = @(),
+        [string[]]$Programs = @(),
+        [bool]$IncludePowerShell7Advice = $true
+    )
+    $items = New-Object System.Collections.Generic.List[object]
+    $add = {
+        param($Name, $Status, $Detail, $Action)
+        $items.Add([PSCustomObject]@{ Name = $Name; Status = $Status; Detail = $Detail; Action = $Action })
+    }
+    $os = Get-ToolkitDepOsFacts
+
+    # Windows build range: the other edition of the tool covers the rest.
+    $b = [int]$os.Build
+    $outside = ($b -gt 0 -and ($b -lt $MinimumBuild -or ($MaximumBuild -gt 0 -and $b -gt $MaximumBuild)))
+    $range = 'build ' + $MinimumBuild + $(if ($MaximumBuild -gt 0) { ' to ' + $MaximumBuild } else { ' or later' })
+    if ($outside) {
+        $act = $OutsideBuildAction
+        if ([string]::IsNullOrEmpty($act)) { $act = 'Use a Windows version this tool supports (' + $range + ').' }
+        & $add 'Windows build' 'Block' ('Build ' + $b + ' is outside ' + $range + '.') $act
+    } else {
+        & $add 'Windows build' 'Ok' ('Build ' + $b + ' (' + $range + ')') ''
+    }
+
+    if ([string]$os.InstallationType -eq 'Server Core') {
+        if ($AllowServerCore) { & $add 'Server Core' 'Info' 'Server Core: no desktop programs (Event Viewer, Notepad) to open reports.' 'Copy the report folder to a PC with a desktop to read it.' }
+        else { & $add 'Server Core' 'Block' 'This tool needs Windows with a desktop.' 'Run it on Windows Server with Desktop Experience or on Windows 10/11.' }
+    }
+
+    # PowerShell version and edition.
+    $psv = $PSVersionTable.PSVersion
+    $ed = 'Desktop'
+    try { $ed = [string]$PSVersionTable.PSEdition } catch {}
+    $psName = $(if ($ed -eq 'Core') { 'PowerShell ' } else { 'Windows PowerShell ' }) + $psv.ToString()
+    if ($psv -lt $MinimumPSVersion) {
+        & $add 'PowerShell version' 'Block' ($psName + ' is older than ' + $MinimumPSVersion + '.') 'Windows PowerShell 5.1 is part of Windows 10 version 1607 (Anniversary Update) and Windows Server 2016 and later. Update Windows to get it.'
+    } else {
+        & $add 'PowerShell version' 'Ok' $psName ''
+    }
+
+    # FullLanguage mode (the launcher checks this too; a direct .ps1 run does not).
+    $lm = 'FullLanguage'
+    try { $lm = [string]$ExecutionContext.SessionState.LanguageMode } catch {}
+    if ($lm -ne 'FullLanguage') {
+        & $add 'Language mode' 'Block' ('PowerShell runs in ' + $lm + ' mode (AppLocker or App Control for Business policy).') 'Ask the administrator of this PC to allow the tool, or run it where FullLanguage mode is allowed.'
+    }
+
+    # 32-bit PowerShell on 64-bit Windows sees a redirected registry and System32.
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $st = $(if ($Require64BitProcess) { 'Block' } else { 'Warn' })
+        & $add '64-bit PowerShell' $st 'This is 32-bit PowerShell on 64-bit Windows; some modules (BitLocker, Storage, Appx) and System32 programs are not visible.' 'Start the tool from its .cmd file, which opens 64-bit PowerShell, or run %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe.'
+    }
+
+    if ($RequireAdmin) {
+        $isAdmin = $false
+        try { $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
+        if (-not $isAdmin) { & $add 'Administrator' 'Block' 'The session is not elevated.' 'Right-click the .cmd file and choose Run as administrator.' }
+    }
+
+    foreach ($c in @($Commands)) {
+        if ([string]::IsNullOrEmpty($c)) { continue }
+        if ($null -eq (Get-Command -Name $c -ErrorAction SilentlyContinue)) {
+            & $add ('Command ' + $c) 'Block' ($c + ' is not available in ' + $psName + '.') $(if ($ed -eq 'Core') { 'Run the tool with /ForcePS5 to use Windows PowerShell 5.1.' } else { 'This Windows installation is missing a built-in part; run the System Repair Toolkit or DISM /RestoreHealth.' })
+        }
+    }
+    foreach ($c in @($OptionalCommands)) {
+        if ([string]::IsNullOrEmpty($c)) { continue }
+        if ($null -eq (Get-Command -Name $c -ErrorAction SilentlyContinue)) {
+            & $add ('Command ' + $c) 'Warn' ($c + ' is not available; the checks that use it are skipped.') 'Nothing to do unless you need those checks; the Windows feature that provides it may not be installed on this edition.'
+        }
+    }
+    foreach ($m in @($Modules)) {
+        if ([string]::IsNullOrEmpty($m)) { continue }
+        if ($null -eq (Get-Module -ListAvailable -Name $m -ErrorAction SilentlyContinue)) {
+            & $add ('Module ' + $m) 'Warn' ('The built-in ' + $m + ' module is not available.') 'The checks that need it are skipped. It ships with Windows features that may not be installed on this edition.'
+        }
+    }
+    $sysDir = [string][Environment]::SystemDirectory
+    foreach ($p in @($Programs)) {
+        if ([string]::IsNullOrEmpty($p) -or [string]::IsNullOrEmpty($sysDir)) { continue }
+        $full = Join-Path $sysDir $p
+        if (-not (Test-Path -LiteralPath $full)) {
+            & $add ('Program ' + $p) 'Block' ($p + ' was not found in ' + [Environment]::SystemDirectory + '.') 'This Windows installation is missing a built-in program; run the System Repair Toolkit or DISM /RestoreHealth.'
+        }
+    }
+
+    $ps7 = $null
+    if ($IncludePowerShell7Advice) {
+        $ps7 = Get-ToolkitPowerShell7Status
+        if ($ps7.Status -eq 'Warn') { & $add 'PowerShell 7' 'Warn' $ps7.Advice '' }
+        else { & $add 'PowerShell 7' 'Info' $ps7.Advice '' }
+    }
+
+    $blocked = @($items | Where-Object { $_.Status -eq 'Block' }).Count
+    $warned = @($items | Where-Object { $_.Status -eq 'Warn' }).Count
+    return [PSCustomObject]@{
+        ToolName = $ToolName; Ok = ($blocked -eq 0); Blocked = $blocked; Warnings = $warned
+        Items = $items.ToArray(); Os = $os; PowerShell7 = $ps7
+    }
+}
+
+function Write-ToolkitDependencyReport {
+    param(
+        [Parameter(Mandatory = $true)]$Result,
+        [switch]$ShowAll
+    )
+    $title = '[DEPENDENCIES] ' + $Result.ToolName + ': '
+    if ($Result.Blocked -gt 0) { Write-Host ($title + $Result.Blocked + ' blocker(s), ' + $Result.Warnings + ' warning(s)') -ForegroundColor Red }
+    elseif ($Result.Warnings -gt 0) { Write-Host ($title + 'ready, ' + $Result.Warnings + ' warning(s)') -ForegroundColor Yellow }
+    else { Write-Host ($title + 'ready') -ForegroundColor Green }
+    foreach ($i in @($Result.Items)) {
+        # Ok lines only with -ShowAll; Info lines (PowerShell 7 advice, Server Core) always.
+        if (-not $ShowAll -and $i.Status -eq 'Ok') { continue }
+        $color = 'Gray'
+        $tag = '[OK]   '
+        switch ($i.Status) {
+            'Block' { $color = 'Red'; $tag = '[BLOCK]' }
+            'Warn'  { $color = 'Yellow'; $tag = '[WARN] ' }
+            'Info'  { $color = 'Cyan'; $tag = '[INFO] ' }
+        }
+        Write-Host ('  ' + $tag + ' ' + $i.Name + ': ' + $i.Detail) -ForegroundColor $color
+        if (-not [string]::IsNullOrEmpty([string]$i.Action)) { Write-Host ('          Action: ' + $i.Action) -ForegroundColor $color }
+    }
+}
+# <<< COMPONENT components/shared/Toolkit-DependencyCheck.ps1
 # >>> COMPONENT components/shared/Toolkit-SafeHelpers.ps1
 # ============================================================================
 # Component : Toolkit-SafeHelpers
@@ -458,7 +708,7 @@ function Get-ToolkitRegValue {
 # >>> COMPONENT components/shared/Toolkit-ScrollbackReplay.ps1
 # ============================================================================
 # Component : Toolkit-ScrollbackReplay
-# Version   : 1.1.0
+# Version   : 1.1.1
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: nothing (self-contained)
 # Purpose   : Run the tool inside the VT alternate screen buffer ("no-scroll",
@@ -541,12 +791,16 @@ function Add-ToolkitCaptureRecord {
         [Parameter(Mandatory = $true)]
         [System.Collections.IDictionary]$BoundParameters
     )
+    # $PSBoundParameters is a Dictionary[string, object]. Its IDictionary.Contains is an
+    # explicit interface member that PowerShell 7 cannot call ("Cannot find an overload
+    # for Contains"), which left the replay empty. The key list is read instead.
+    $keys = @($BoundParameters.Keys | ForEach-Object { [string]$_ })
     $text = ''
-    if ($BoundParameters.Contains('Object') -and $null -ne $BoundParameters['Object']) {
+    if (($keys -contains 'Object') -and $null -ne $BoundParameters['Object']) {
         $obj = $BoundParameters['Object']
         if (($obj -is [System.Collections.IEnumerable]) -and -not ($obj -is [string])) {
             $sep = ' '
-            if ($BoundParameters.Contains('Separator') -and $null -ne $BoundParameters['Separator']) {
+            if (($keys -contains 'Separator') -and $null -ne $BoundParameters['Separator']) {
                 $sep = [string]$BoundParameters['Separator']
             }
             $parts = New-Object System.Collections.Generic.List[string]
@@ -557,11 +811,11 @@ function Add-ToolkitCaptureRecord {
         }
     }
     $noNl = $false
-    if ($BoundParameters.Contains('NoNewline')) { $noNl = [bool]$BoundParameters['NoNewline'] }
+    if (($keys -contains 'NoNewline')) { $noNl = [bool]$BoundParameters['NoNewline'] }
     $fg = ''
-    if ($BoundParameters.Contains('ForegroundColor')) { $fg = [string]$BoundParameters['ForegroundColor'] }
+    if (($keys -contains 'ForegroundColor')) { $fg = [string]$BoundParameters['ForegroundColor'] }
     $bg = ''
-    if ($BoundParameters.Contains('BackgroundColor')) { $bg = [string]$BoundParameters['BackgroundColor'] }
+    if (($keys -contains 'BackgroundColor')) { $bg = [string]$BoundParameters['BackgroundColor'] }
 
     if ($script:ToolkitCaptureBuffer.Count -ge $script:ToolkitCaptureMax) {
         $script:ToolkitCaptureBuffer.RemoveAt(0)
@@ -2040,7 +2294,7 @@ function Get-ToolkitBitLockerState {
 # >>> COMPONENT components/Check-PhysicalDisks.ps1
 # ============================================================================
 # Component : Check-PhysicalDisks
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : List physical disks (Get-PhysicalDisk) and classify their health.
@@ -2048,7 +2302,7 @@ function Get-ToolkitBitLockerState {
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-PhysicalDiskSummary {
+function Get-DcPhysicalDiskSummary {
     [object[]]$physDisks = @()
     try {
         $physDisks = @(Get-PhysicalDisk -ErrorAction Stop | Sort-Object -Property DeviceId)
@@ -2058,7 +2312,7 @@ function Get-PhysicalDiskSummary {
     return $physDisks
 }
 
-function Get-DiskHealthLevel {
+function Get-DcDiskHealthLevel {
     # HealthStatus is Healthy, Warning, Unhealthy or Unknown. Only Unhealthy is
     # critical; Unknown (common on USB bridges and some RAID controllers) is a warning.
     param([string]$HealthStatus)
@@ -2073,7 +2327,7 @@ function Get-DiskHealthLevel {
 # >>> COMPONENT components/Check-StorageReliability.ps1
 # ============================================================================
 # Component : Check-StorageReliability
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Read the storage reliability counters (Get-StorageReliabilityCounter)
@@ -2083,7 +2337,7 @@ function Get-DiskHealthLevel {
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-DiskReliabilitySummary {
+function Get-DcDiskReliabilitySummary {
     param([Parameter(Mandatory = $true)]$PhysicalDisk)
     try {
         $rel = Get-StorageReliabilityCounter -PhysicalDisk $PhysicalDisk -ErrorAction Stop
@@ -2101,7 +2355,7 @@ function Get-DiskReliabilitySummary {
     }
 }
 
-function Get-DiskReliabilityLevel {
+function Get-DcDiskReliabilityLevel {
     # Uncorrected read/write errors are critical. Wear at 80 percent or more, or a
     # temperature of 65 C or more, is a warning. Values that are not numbers are ignored.
     param($Reliability)
@@ -2117,7 +2371,7 @@ function Get-DiskReliabilityLevel {
 # >>> COMPONENT components/Check-VolumesDirtyBit.ps1
 # ============================================================================
 # Component : Check-VolumesDirtyBit
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Fixed volumes with a drive letter: file system, free space and the
@@ -2127,7 +2381,7 @@ function Get-DiskReliabilityLevel {
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-VolumeDirtyBitNative {
+function Get-DcVolumeDirtyBitNative {
     # Asks the file system directly with FSCTL_IS_VOLUME_DIRTY (DeviceIoControl on the
     # volume handle \\.\C:). The answer is a flag, not text, so it is the same in every
     # display language. Needs Administrator to open the volume. Returns $true, $false,
@@ -2175,7 +2429,7 @@ namespace DiskCheck {
     return $null
 }
 
-function Get-FsutilDirtyState {
+function Get-DcFsutilDirtyState {
     # Last resort, after Win32_Volume and FSCTL_IS_VOLUME_DIRTY. fsutil prints
     # "Volume - C: is Dirty" or "Volume - C: is NOT Dirty" on English Windows. Other
     # languages are not parsed and return $null (unverified).
@@ -2188,7 +2442,7 @@ function Get-FsutilDirtyState {
     return $null
 }
 
-function Get-FixedVolumeDirtySummary {
+function Get-DcFixedVolumeDirtySummary {
     $results = [System.Collections.Generic.List[object]]::new()
     [object[]]$vols = @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_.DriveLetter) } | Sort-Object DriveLetter)
@@ -2202,11 +2456,11 @@ function Get-FixedVolumeDirtySummary {
         $dirty  = Get-ToolkitSafeProperty -InputObject $v -PropertyName 'DirtyBitSet' -DefaultValue $null
         $source = 'Win32_Volume'
         if ($null -eq $dirty) {
-            $dirty = Get-VolumeDirtyBitNative -DriveLetter $dl
+            $dirty = Get-DcVolumeDirtyBitNative -DriveLetter $dl
             $source = 'FSCTL'
         }
         if ($null -eq $dirty) {
-            $dirty = Get-FsutilDirtyState -DriveLetter $dl
+            $dirty = Get-DcFsutilDirtyState -DriveLetter $dl
             $source = 'fsutil'
         }
         $results.Add([PSCustomObject]@{
@@ -2222,7 +2476,7 @@ function Get-FixedVolumeDirtySummary {
     return @($results)
 }
 
-function Get-VolumeHealthLevel {
+function Get-DcVolumeHealthLevel {
     # Dirty bit set or less than 10 percent free is critical. Less than 15 percent free,
     # a dirty bit that could not be read, or free space that could not be read is a warning.
     param([Parameter(Mandatory = $true)]$Volume)
@@ -2236,7 +2490,7 @@ function Get-VolumeHealthLevel {
 # >>> COMPONENT components/Check-BitLockerStatus.ps1
 # ============================================================================
 # Component : Check-BitLockerStatus
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-BitLockerStatus.ps1 (Get-ToolkitBitLockerState)
 # Purpose   : One readable line about BitLocker / device encryption on a volume
@@ -2247,7 +2501,7 @@ function Get-VolumeHealthLevel {
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-SystemDriveBitLockerSummary {
+function Get-DcSystemDriveBitLockerSummary {
     param([string]$MountPoint = $env:SystemDrive)
     $b = Get-ToolkitBitLockerState -MountPoint $MountPoint
     if (-not $b.Found) {
@@ -2272,7 +2526,7 @@ function Get-SystemDriveBitLockerSummary {
 # >>> COMPONENT components/Check-StorageEvents.ps1
 # ============================================================================
 # Component : Check-StorageEvents
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : Critical, error and warning events from the storage drivers and
@@ -2286,7 +2540,7 @@ Set-StrictMode -Version 2.0
 # "Ntfs" source and "Microsoft-Windows-Ntfs".
 $script:DiskHealthEventProviders = @('disk', 'Ntfs', 'Microsoft-Windows-Ntfs', 'stornvme', 'storahci', 'storport', 'volsnap')
 
-function Get-RecentStorageIoEvents {
+function Get-DcRecentStorageIoEvents {
     param(
         [int]$Days = 14,
         [int]$MaxPerProvider = 200
@@ -2309,7 +2563,7 @@ function Get-RecentStorageIoEvents {
 # >>> COMPONENT components/Invoke-OnlineChkdsk.ps1
 # ============================================================================
 # Component : Invoke-OnlineChkdsk
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Activity.ps1
 #             (Invoke-ToolkitProcessWithActivity)
@@ -2322,7 +2576,7 @@ function Get-RecentStorageIoEvents {
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Invoke-SafeOnlineChkdskScan {
+function Invoke-DcOnlineChkdskScan {
     param([string]$DriveLetter = $env:SystemDrive)
     $fsType = 'Unknown'
     try {
@@ -2351,24 +2605,120 @@ function Invoke-SafeOnlineChkdskScan {
 # >>> COMPONENT components/DiskHealth-Main.ps1
 # ============================================================================
 # Component : DiskHealth-Main
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: every other component embedded in Invoke-SafeDiskHealthCheck.cmd
-# Purpose   : Entry point of the read-only disk health check. Opens the log,
-#             applies the session guards, starts the running indicator, checks
-#             free memory, runs the six checks, prints the verdict and sets
-#             $global:TOOLKIT_EXIT_CODE (0 healthy or warnings, 1 error,
-#             2 critical finding). Nothing on the disk is repaired or changed.
+# Purpose   : Entry points of the read-only disk health check.
+#               Invoke-DcChecks - runs the six checks, prints each finding and the
+#                   verdict, and returns a result (Tool, ExitCode, Result, Critical,
+#                   Warnings). No session guards, log, prompts or exit, so a host
+#                   (Event Viewer, an all-in-one script) can call it in its own
+#                   session. Uses Set-ToolkitActivityStep 1 to 6.
+#               Invoke-DcTool - the standalone session: log, session guards,
+#                   dependency check, running indicator, free-memory check, then
+#                   Invoke-DcChecks; sets $global:TOOLKIT_EXIT_CODE (0 healthy or
+#                   warnings, 1 error or a blocked dependency, 2 critical finding).
+#             Nothing on the disk is repaired or changed.
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Write-DiskHealthLine {
+function Write-DcLine {
     param([string]$Text, [string]$Level = 'Info')
     $color = switch ($Level) { 'OK' { 'Green' } 'Warning' { 'Yellow' } 'Critical' { 'Red' } 'Muted' { 'Gray' } default { 'White' } }
     Write-ToolkitLog $Text $color
 }
 
-function Invoke-DiskHealthCheck {
+function Invoke-DcChecks {
+    # The six read-only checks. Returns the counts and the exit code instead of exiting.
+    $exitCode = 0
+    $crit = 0
+    $warn = 0
+
+    # 1. Physical disks
+    Set-ToolkitActivityStep -Step 1 -Label 'Physical disks (Get-PhysicalDisk)'
+    [object[]]$physDisks = @(Get-DcPhysicalDiskSummary)
+    if ($physDisks.Count -eq 0) {
+        Write-DcLine '  [WARN] Get-PhysicalDisk returned no disks (storage provider unavailable).' 'Warning'
+        $warn++
+    }
+    foreach ($d in $physDisks) {
+        $lvl = Get-DcDiskHealthLevel -HealthStatus ([string]$d.HealthStatus)
+        if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
+        $szGB = [math]::Round(($d.Size / 1GB), 1)
+        Write-DcLine ('  Disk ' + $d.DeviceId + ' | ' + $d.FriendlyName + ' | ' + $d.MediaType + '/' + $d.BusType + ' | ' + $szGB + ' GB | Health=' + $d.HealthStatus + ' | Status=' + (@($d.OperationalStatus) -join ',')) $lvl
+    }
+
+    # 2. Reliability counters
+    Set-ToolkitActivityStep -Step 2 -Label 'Storage reliability counters'
+    foreach ($d in $physDisks) {
+        $rel = Get-DcDiskReliabilitySummary -PhysicalDisk $d
+        if (-not $rel.Supported) {
+            Write-DcLine ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): the controller does not report reliability counters.') 'Muted'
+            continue
+        }
+        $lvl = Get-DcDiskReliabilityLevel -Reliability $rel
+        if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
+        Write-DcLine ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): Temperature=' + $rel.Temperature + ' C | Wear=' + $rel.Wear + '% | Uncorrected read errors=' + $rel.ReadErrors + ' | Uncorrected write errors=' + $rel.WriteErrors + ' | Power-on hours=' + $rel.PowerOnHours) $lvl
+    }
+
+    # 3. Volumes: free space and dirty bit
+    Set-ToolkitActivityStep -Step 3 -Label 'Fixed volumes: free space and dirty bit'
+    foreach ($v in @(Get-DcFixedVolumeDirtySummary)) {
+        $lvl = Get-DcVolumeHealthLevel -Volume $v
+        if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
+        $dirtyText = if ($null -eq $v.DirtyBitSet) { 'not verified' } elseif ($v.DirtyBitSet) { 'SET (chkdsk will run at restart)' } else { 'clear' }
+        $freeText = if ($null -eq $v.FreePct) { 'Free space not readable (locked or unformatted volume?)' } else { 'Free ' + $v.FreeGB + ' GB of ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%)' }
+        Write-DcLine ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | ' + $freeText + ' | Dirty bit ' + $dirtyText) $lvl
+    }
+
+    # 4. BitLocker
+    Set-ToolkitActivityStep -Step 4 -Label 'BitLocker / device encryption'
+    Write-DcLine ('  ' + (Get-DcSystemDriveBitLockerSummary -MountPoint $env:SystemDrive)) 'Info'
+
+    # 5. Storage events
+    Set-ToolkitActivityStep -Step 5 -Label 'Storage and file system events, last 14 days'
+    [object[]]$ioEvs = @(Get-DcRecentStorageIoEvents -Days 14)
+    if ($ioEvs.Count -eq 0) {
+        Write-DcLine '  [PASS] No critical, error or warning events from disk, Ntfs, stornvme, storahci, storport or volsnap.' 'OK'
+    } else {
+        $warn++
+        Write-DcLine ('  [WARN] ' + $ioEvs.Count + ' storage event(s) in the last 14 days (newest first per source):') 'Warning'
+        foreach ($g in ($ioEvs | Group-Object ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 10)) {
+            $newest = ($g.Group | Sort-Object TimeCreated -Descending | Select-Object -First 1)
+            Write-DcLine ('         - ' + $g.Name + ' : ' + $g.Count + 'x, last ' + $newest.TimeCreated.ToString('yyyy-MM-dd HH:mm')) 'Warning'
+        }
+    }
+
+    # 6. chkdsk /scan
+    Set-ToolkitActivityStep -Step 6 -Label ('Online chkdsk ' + $env:SystemDrive + ' /scan (can take several minutes)')
+    $chk = Invoke-DcOnlineChkdskScan -DriveLetter $env:SystemDrive
+    if ($chk.Skipped) {
+        Write-DcLine ('  [INFO] chkdsk /scan skipped: ' + $env:SystemDrive + ' is ' + $chk.FileSystem + ' and /scan works on NTFS only.') 'Muted'
+    } else {
+        if ($chk.Level -eq 'Critical') { $crit++ } elseif ($chk.Level -eq 'Warning') { $warn++ }
+        Write-DcLine ('  chkdsk ' + $env:SystemDrive + ' /scan: exit ' + $chk.ExitCode + ', ' + $chk.Meaning + ' (' + $chk.Duration + ')') $chk.Level
+        if ($chk.Level -eq 'Critical') {
+            Write-DcLine ('  An offline repair is needed. Back up first, then run "chkdsk ' + $env:SystemDrive + ' /f" yourself and restart.') 'Warning'
+        }
+    }
+
+    Write-ToolkitLog '' 'White'
+    Write-ToolkitLog '----------------------------------------------------------------------------' 'DarkCyan'
+    if ($crit -gt 0) {
+        Write-DcLine ('[CRITICAL] ' + $crit + ' critical finding(s) and ' + $warn + ' warning(s). Back up your data first.') 'Critical'
+        $exitCode = 2
+    } elseif ($warn -gt 0) {
+        Write-DcLine ('[WARN] No critical findings, ' + $warn + ' warning(s).') 'Warning'
+        $exitCode = 0
+    } else {
+        Write-DcLine '[PASS] Disks, reliability counters, volumes and chkdsk /scan look healthy.' 'OK'
+        $exitCode = 0
+    }
+    Write-ToolkitLog '----------------------------------------------------------------------------' 'DarkCyan'
+    return [PSCustomObject]@{ Tool = 'DiskCheck'; ExitCode = $exitCode; Result = 'Completed'; Critical = $crit; Warnings = $warn }
+}
+
+function Invoke-DcTool {
     $global:ProgressPreference = 'SilentlyContinue'
     $nonInteractive = ($env:TOOLKIT_NONINTERACTIVE -eq '1')
     $exitCode = 1
@@ -2384,94 +2734,26 @@ function Invoke-DiskHealthCheck {
         Write-ToolkitLog ('[INFO] Computer: ' + $env:COMPUTERNAME + ' | PowerShell ' + $PSVersionTable.PSVersion + ' (' + $PSVersionTable.PSEdition + ')') 'DarkCyan'
         if ($env:LOG_FILE) { Write-ToolkitLog ('[INFO] Log file: ' + $env:LOG_FILE) 'DarkGray' }
 
+        # Dependency check first: Windows 10 or later, Administrator, CIM, chkdsk and
+        # fsutil are required; the Storage cmdlets only skip their checks when missing.
+        $dep = Test-ToolkitDependencies -ToolName 'Safe Disk Health Check' -MinimumBuild 10240 -RequireAdmin $true `
+            -Commands @('Get-CimInstance', 'Get-WinEvent') `
+            -OptionalCommands @('Get-PhysicalDisk', 'Get-StorageReliabilityCounter') `
+            -Programs @('chkdsk.exe', 'fsutil.exe')
+        Write-ToolkitDependencyReport -Result $dep
+        if (-not $dep.Ok) {
+            Write-ToolkitLog '[ERROR] The disk health check cannot run on this PC. Follow the Action lines above.' 'Red'
+            $exitCode = 1
+            $result = 'Failed'
+            return
+        }
+
         Start-ToolkitActivity -Name 'Disk health check' -TotalSteps 6
         $null = Test-ToolkitFreeMemory -MinimumMB 256 -RecommendedMB 512 -Purpose 'the disk health check'
 
-        $crit = 0
-        $warn = 0
-
-        # 1. Physical disks
-        Set-ToolkitActivityStep -Step 1 -Label 'Physical disks (Get-PhysicalDisk)'
-        [object[]]$physDisks = @(Get-PhysicalDiskSummary)
-        if ($physDisks.Count -eq 0) {
-            Write-DiskHealthLine '  [WARN] Get-PhysicalDisk returned no disks (storage provider unavailable).' 'Warning'
-            $warn++
-        }
-        foreach ($d in $physDisks) {
-            $lvl = Get-DiskHealthLevel -HealthStatus ([string]$d.HealthStatus)
-            if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
-            $szGB = [math]::Round(($d.Size / 1GB), 1)
-            Write-DiskHealthLine ('  Disk ' + $d.DeviceId + ' | ' + $d.FriendlyName + ' | ' + $d.MediaType + '/' + $d.BusType + ' | ' + $szGB + ' GB | Health=' + $d.HealthStatus + ' | Status=' + (@($d.OperationalStatus) -join ',')) $lvl
-        }
-
-        # 2. Reliability counters
-        Set-ToolkitActivityStep -Step 2 -Label 'Storage reliability counters'
-        foreach ($d in $physDisks) {
-            $rel = Get-DiskReliabilitySummary -PhysicalDisk $d
-            if (-not $rel.Supported) {
-                Write-DiskHealthLine ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): the controller does not report reliability counters.') 'Muted'
-                continue
-            }
-            $lvl = Get-DiskReliabilityLevel -Reliability $rel
-            if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
-            Write-DiskHealthLine ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): Temperature=' + $rel.Temperature + ' C | Wear=' + $rel.Wear + '% | Uncorrected read errors=' + $rel.ReadErrors + ' | Uncorrected write errors=' + $rel.WriteErrors + ' | Power-on hours=' + $rel.PowerOnHours) $lvl
-        }
-
-        # 3. Volumes: free space and dirty bit
-        Set-ToolkitActivityStep -Step 3 -Label 'Fixed volumes: free space and dirty bit'
-        foreach ($v in @(Get-FixedVolumeDirtySummary)) {
-            $lvl = Get-VolumeHealthLevel -Volume $v
-            if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
-            $dirtyText = if ($null -eq $v.DirtyBitSet) { 'not verified' } elseif ($v.DirtyBitSet) { 'SET (chkdsk will run at restart)' } else { 'clear' }
-            $freeText = if ($null -eq $v.FreePct) { 'Free space not readable (locked or unformatted volume?)' } else { 'Free ' + $v.FreeGB + ' GB of ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%)' }
-            Write-DiskHealthLine ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | ' + $freeText + ' | Dirty bit ' + $dirtyText) $lvl
-        }
-
-        # 4. BitLocker
-        Set-ToolkitActivityStep -Step 4 -Label 'BitLocker / device encryption'
-        Write-DiskHealthLine ('  ' + (Get-SystemDriveBitLockerSummary -MountPoint $env:SystemDrive)) 'Info'
-
-        # 5. Storage events
-        Set-ToolkitActivityStep -Step 5 -Label 'Storage and file system events, last 14 days'
-        [object[]]$ioEvs = @(Get-RecentStorageIoEvents -Days 14)
-        if ($ioEvs.Count -eq 0) {
-            Write-DiskHealthLine '  [PASS] No critical, error or warning events from disk, Ntfs, stornvme, storahci, storport or volsnap.' 'OK'
-        } else {
-            $warn++
-            Write-DiskHealthLine ('  [WARN] ' + $ioEvs.Count + ' storage event(s) in the last 14 days (newest first per source):') 'Warning'
-            foreach ($g in ($ioEvs | Group-Object ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 10)) {
-                $newest = ($g.Group | Sort-Object TimeCreated -Descending | Select-Object -First 1)
-                Write-DiskHealthLine ('         - ' + $g.Name + ' : ' + $g.Count + 'x, last ' + $newest.TimeCreated.ToString('yyyy-MM-dd HH:mm')) 'Warning'
-            }
-        }
-
-        # 6. chkdsk /scan
-        Set-ToolkitActivityStep -Step 6 -Label ('Online chkdsk ' + $env:SystemDrive + ' /scan (can take several minutes)')
-        $chk = Invoke-SafeOnlineChkdskScan -DriveLetter $env:SystemDrive
-        if ($chk.Skipped) {
-            Write-DiskHealthLine ('  [INFO] chkdsk /scan skipped: ' + $env:SystemDrive + ' is ' + $chk.FileSystem + ' and /scan works on NTFS only.') 'Muted'
-        } else {
-            if ($chk.Level -eq 'Critical') { $crit++ } elseif ($chk.Level -eq 'Warning') { $warn++ }
-            Write-DiskHealthLine ('  chkdsk ' + $env:SystemDrive + ' /scan: exit ' + $chk.ExitCode + ', ' + $chk.Meaning + ' (' + $chk.Duration + ')') $chk.Level
-            if ($chk.Level -eq 'Critical') {
-                Write-DiskHealthLine ('  An offline repair is needed. Back up first, then run "chkdsk ' + $env:SystemDrive + ' /f" yourself and restart.') 'Warning'
-            }
-        }
-
-        Write-ToolkitLog '' 'White'
-        Write-ToolkitLog '----------------------------------------------------------------------------' 'DarkCyan'
-        if ($crit -gt 0) {
-            Write-DiskHealthLine ('[CRITICAL] ' + $crit + ' critical finding(s) and ' + $warn + ' warning(s). Back up your data first.') 'Critical'
-            $exitCode = 2
-        } elseif ($warn -gt 0) {
-            Write-DiskHealthLine ('[WARN] No critical findings, ' + $warn + ' warning(s).') 'Warning'
-            $exitCode = 0
-        } else {
-            Write-DiskHealthLine '[PASS] Disks, reliability counters, volumes and chkdsk /scan look healthy.' 'OK'
-            $exitCode = 0
-        }
-        Write-ToolkitLog '----------------------------------------------------------------------------' 'DarkCyan'
-        $result = 'Completed'
+        $r = Invoke-DcChecks
+        $exitCode = $r.ExitCode
+        $result = $r.Result
     } catch {
         Write-ToolkitLog ('[ERROR] Disk health check stopped: ' + $_.Exception.Message) 'Red'
         Write-ToolkitDebugOnly ('[ERROR] ' + $_.Exception.ToString())
@@ -2484,9 +2766,9 @@ function Invoke-DiskHealthCheck {
         if (-not $nonInteractive) {
             Wait-ToolkitExitKey -PausedFlagPath $env:TOOLKIT_PAUSED_FLAG
         }
+        $global:TOOLKIT_EXIT_CODE = $exitCode
     }
-    $global:TOOLKIT_EXIT_CODE = $exitCode
 }
 # <<< COMPONENT components/DiskHealth-Main.ps1
 
-Invoke-DiskHealthCheck
+Invoke-DcTool

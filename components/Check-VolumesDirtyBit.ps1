@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-VolumesDirtyBit
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Fixed volumes with a drive letter: file system, free space and the
@@ -10,7 +10,7 @@
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-VolumeDirtyBitNative {
+function Get-DcVolumeDirtyBitNative {
     # Asks the file system directly with FSCTL_IS_VOLUME_DIRTY (DeviceIoControl on the
     # volume handle \\.\C:). The answer is a flag, not text, so it is the same in every
     # display language. Needs Administrator to open the volume. Returns $true, $false,
@@ -58,7 +58,7 @@ namespace DiskCheck {
     return $null
 }
 
-function Get-FsutilDirtyState {
+function Get-DcFsutilDirtyState {
     # Last resort, after Win32_Volume and FSCTL_IS_VOLUME_DIRTY. fsutil prints
     # "Volume - C: is Dirty" or "Volume - C: is NOT Dirty" on English Windows. Other
     # languages are not parsed and return $null (unverified).
@@ -71,7 +71,7 @@ function Get-FsutilDirtyState {
     return $null
 }
 
-function Get-FixedVolumeDirtySummary {
+function Get-DcFixedVolumeDirtySummary {
     $results = [System.Collections.Generic.List[object]]::new()
     [object[]]$vols = @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_.DriveLetter) } | Sort-Object DriveLetter)
@@ -85,11 +85,11 @@ function Get-FixedVolumeDirtySummary {
         $dirty  = Get-ToolkitSafeProperty -InputObject $v -PropertyName 'DirtyBitSet' -DefaultValue $null
         $source = 'Win32_Volume'
         if ($null -eq $dirty) {
-            $dirty = Get-VolumeDirtyBitNative -DriveLetter $dl
+            $dirty = Get-DcVolumeDirtyBitNative -DriveLetter $dl
             $source = 'FSCTL'
         }
         if ($null -eq $dirty) {
-            $dirty = Get-FsutilDirtyState -DriveLetter $dl
+            $dirty = Get-DcFsutilDirtyState -DriveLetter $dl
             $source = 'fsutil'
         }
         $results.Add([PSCustomObject]@{
@@ -105,7 +105,7 @@ function Get-FixedVolumeDirtySummary {
     return @($results)
 }
 
-function Get-VolumeHealthLevel {
+function Get-DcVolumeHealthLevel {
     # Dirty bit set or less than 10 percent free is critical. Less than 15 percent free,
     # a dirty bit that could not be read, or free space that could not be read is a warning.
     param([Parameter(Mandatory = $true)]$Volume)

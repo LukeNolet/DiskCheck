@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Invoke-OnlineChkdsk
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Activity.ps1
 #             (Invoke-ToolkitProcessWithActivity)
@@ -13,7 +13,7 @@
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Invoke-SafeOnlineChkdskScan {
+function Invoke-DcOnlineChkdskScan {
     param([string]$DriveLetter = $env:SystemDrive)
     $fsType = 'Unknown'
     try {

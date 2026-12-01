@@ -4,6 +4,34 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-01
+
+Modular build and dependency check (Powershell-sub-components 1.6.0).
+
+### Added
+- **Dependency check at start.** Before step 1 the tool checks the Windows build (10240
+  or later), Administrator, PowerShell 5.1 or later in FullLanguage mode, `Get-CimInstance`,
+  `Get-WinEvent`, `chkdsk.exe` and `fsutil.exe`, and warns when `Get-PhysicalDisk` or
+  `Get-StorageReliabilityCounter` is missing or PowerShell runs as 32-bit on 64-bit Windows.
+  Every problem has an `Action:` line. It also says whether PowerShell 7 is installed and
+  supported, and whether and how it can be installed safely. A blocker ends the run with
+  exit code `1`. New shared component `Toolkit-DependencyCheck` 1.0.0.
+- **`Invoke-DcChecks`, a host entry.** The six checks moved out of the session code into
+  `Invoke-DcChecks`, which returns `Tool`, `ExitCode`, `Result`, `Critical` and `Warnings`
+  and never prompts or exits. `Invoke-DcTool` is the standalone run. A later Event
+  Viewer build or all-in-one script can run the disk checks inside its own session.
+- Pester tests for `Invoke-DcChecks` (healthy result, critical disk gives exit code 2).
+
+### Changed
+- **Every function uses the `Dc` prefix** (`Get-PhysicalDiskSummary` is now
+  `Get-DcPhysicalDiskSummary`, `Invoke-DiskHealthCheck` is now `Invoke-DcTool`, and so on),
+  declared as `functionPrefix` in `toolkit.json` and enforced by the shared
+  `verify-toolkit.mjs` check 9, so these modules cannot clash with another tool's
+  functions in a combined script. Behaviour and output are unchanged.
+- Shared files re-synced from Powershell-sub-components 1.6.0: `tools/verify-toolkit.mjs`
+  (composability check) and `Toolkit-ScrollbackReplay` 1.1.1 (session output kept under
+  PowerShell 7).
+
 ## [3.3.0] - 2026-12-01
 
 Final re-audit.
