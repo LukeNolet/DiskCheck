@@ -29,8 +29,16 @@ Modular build and dependency check (Powershell-sub-components 1.6.0).
   `verify-toolkit.mjs` check 9, so these modules cannot clash with another tool's
   functions in a combined script. Behaviour and output are unchanged.
 - Shared files re-synced from Powershell-sub-components 1.6.0: `tools/verify-toolkit.mjs`
-  (composability check) and `Toolkit-ScrollbackReplay` 1.1.1 (session output kept under
-  PowerShell 7).
+  (composability check).
+
+### Fixed
+- **Session output kept at the end of a PowerShell 7 run.** Shared
+  `Toolkit-ScrollbackReplay` 1.1.1 (Powershell-sub-components- 1.4.1) is synced into
+  `components/shared/` and every launcher. Under PowerShell 7 the no-scroll screen's `Write-Host`
+  capture recorded nothing (`.Contains()` on `$PSBoundParameters` cannot be called
+  there), so when the run ended and the screen was left, the replay of the session was
+  empty and the output disappeared from the window; the crash-safe replay file was
+  empty too.
 
 ## [3.3.0] - 2026-12-01
 
