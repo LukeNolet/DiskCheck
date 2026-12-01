@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-StorageReliability
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Read the storage reliability counters (Get-StorageReliabilityCounter)

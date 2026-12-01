@@ -4,7 +4,19 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-01
+
 ### Changed
+- **BitLocker line uses the shared `Toolkit-BitLockerStatus`** (copied into
+  `components/shared/` and embedded). `Get-SystemDriveBitLockerSummary` is now a short
+  formatter over `Get-ToolkitBitLockerState`. The old fallback that printed English-only
+  `manage-bde -status` lines is gone; the shared check falls back to `Get-BitLockerVolume`
+  instead, works in every display language, and also reports a suspended state and how
+  many restarts remain before protection resumes.
+- README opening names SSD, NVMe and hard drives; Sources add `Get-PhysicalDisk`,
+  `Get-WinEvent` and `Get-BitLockerVolume` (Microsoft Learn).
+
+### Changed (shared components 1.3.1)
 - Shared components refreshed from Powershell-sub-components 1.3.1 and re-embedded with
   `tools/sync-components.mjs`: Toolkit-SafeHelpers 1.1.0 (registry reads use the 64-bit
   view, so a 32-bit PowerShell host sees the real `CurrentVersion` and servicing keys),

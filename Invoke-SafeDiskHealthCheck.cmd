@@ -3,7 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Safe Disk Health Check - read-only disk and storage check for Windows 10/11
 :: File    : Invoke-SafeDiskHealthCheck.cmd (standalone, no other files needed)
-:: Version : 3.0.0
+:: Version : 3.1.0
 :: Runtime : PowerShell 7.x when installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Help    : Invoke-SafeDiskHealthCheck.cmd /?
 :: Source  : the PowerShell below is generated from components\ by
@@ -11,8 +11,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Safe Disk Health Check - read-only"
-set "TOOL_VERSION=3.0.0"
-set "TOOL_TITLE=Safe Disk Health Check v3.0.0"
+set "TOOL_VERSION=3.1.0"
+set "TOOL_TITLE=Safe Disk Health Check v3.1.0"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to read disk reliability counters, the NTFS"
 set "TOOL_ADMIN_REASON2=dirty bit, BitLocker and storage events, and to run chkdsk /scan. Nothing is changed."
 set "TOOL_UAC_DEFAULT=Y"
@@ -1787,10 +1787,187 @@ function Stop-ToolkitLog {
 }
 # <<< COMPONENT components/shared/Toolkit-Log.ps1
 
+# >>> COMPONENT components/shared/Toolkit-BitLockerStatus.ps1
+# ============================================================================
+# Component : Toolkit-BitLockerStatus
+# Version   : 1.1.0
+# Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe,
+#             Administrator for full detail (Win32_EncryptableVolume)
+# Depends on: nothing (read-only; it never suspends or changes BitLocker)
+# Purpose   : One shared, read-only BitLocker state for a volume, so every tool
+#             gives the same answer before a reboot, firmware, Secure Boot or
+#             Sysprep step.
+#               Get-ToolkitBitLockerState [-MountPoint C:]
+#             Sources, first that answers wins:
+#               1. Win32_EncryptableVolume (root\CIMV2\Security\
+#                  MicrosoftVolumeEncryption): GetProtectionStatus,
+#                  GetConversionStatus, GetKeyProtectors, GetKeyProtectorType,
+#                  GetSuspendCount. Needs Administrator.
+#               2. Get-BitLockerVolume (BitLocker module, Windows PowerShell 5.1
+#                  and PowerShell 7 on editions that include BitLocker).
+#             manage-bde text is not parsed: it is translated on non-English
+#             Windows, which made earlier copies misread the state.
+#
+#   Result fields
+#     MountPoint, Found, ProtectionOn ($true/$false/$null), Protection
+#     (On | Off | Suspended | Unknown), ConversionStatus (FullyDecrypted,
+#     FullyEncrypted, EncryptionInProgress, DecryptionInProgress,
+#     EncryptionPaused, DecryptionPaused, Unknown), EncryptionPercent,
+#     SuspendCount (reboots left before protection resumes, -1 unknown),
+#     KeyProtectors (TPM, TpmPin, TpmStartupKey, TpmPinStartupKey,
+#     RecoveryPassword, ExternalKey, PublicKey, Passphrase, TpmCertificate,
+#     CngProtector), HasRecoveryPassword, HasPreBootPin, RequiresBootInput
+#     (1.1.0: $true when a PIN, startup key or passphrase protector means
+#     someone must be present at the next boot), Source, Error
+# Source    : Merged from Get-BitLockerStatusFromCim / -FromModule (Secure Boot),
+#             Get-SystemDriveBitLockerSummary (DiskCheck),
+#             Get-FixedVolumeBitLockerState (Audit Mode) and
+#             Test-BitLockerPreBootPin (System Repair Toolkit).
+# ============================================================================
+Set-StrictMode -Version 2.0
+
+function ConvertTo-ToolkitKeyProtectorName {
+    param([int]$Type)
+    switch ($Type) {
+        1 { return 'TPM' }
+        2 { return 'ExternalKey' }
+        3 { return 'RecoveryPassword' }
+        4 { return 'TpmPin' }
+        5 { return 'TpmStartupKey' }
+        6 { return 'TpmPinStartupKey' }
+        7 { return 'PublicKey' }
+        8 { return 'Passphrase' }
+        9 { return 'TpmCertificate' }
+        10 { return 'CngProtector' }
+        default { return 'Unknown' }
+    }
+}
+
+function Get-ToolkitBitLockerState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)]
+        [ValidatePattern('^[A-Za-z]:$')]
+        [string]$MountPoint = $env:SystemDrive
+    )
+    $r = [ordered]@{
+        MountPoint          = $MountPoint.ToUpperInvariant()
+        Found               = $false
+        ProtectionOn        = $null
+        Protection          = 'Unknown'
+        ConversionStatus    = 'Unknown'
+        EncryptionPercent   = -1
+        SuspendCount        = -1
+        KeyProtectors       = [string[]]@()
+        HasRecoveryPassword = $false
+        HasPreBootPin       = $false
+        RequiresBootInput   = $false
+        Source              = ''
+        Error               = ''
+    }
+    $convNames = @('FullyDecrypted', 'FullyEncrypted', 'EncryptionInProgress', 'DecryptionInProgress', 'EncryptionPaused', 'DecryptionPaused')
+
+    # 1. Win32_EncryptableVolume
+    $vol = $null
+    try {
+        $filter = "DriveLetter='" + $r.MountPoint + "'"
+        $vol = @(Get-CimInstance -Namespace 'root\CIMV2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter $filter -OperationTimeoutSec 30 -ErrorAction Stop) | Select-Object -First 1
+    } catch {
+        $r.Error = $_.Exception.Message
+    }
+    if ($null -ne $vol) {
+        $r.Found = $true
+        $r.Source = 'Win32_EncryptableVolume'
+        try {
+            $ps = Invoke-CimMethod -InputObject $vol -MethodName GetProtectionStatus -ErrorAction Stop
+            if ($ps.ReturnValue -eq 0) {
+                if ([int]$ps.ProtectionStatus -eq 1) { $r.ProtectionOn = $true; $r.Protection = 'On' }
+                elseif ([int]$ps.ProtectionStatus -eq 0) { $r.ProtectionOn = $false; $r.Protection = 'Off' }
+            }
+        } catch {}
+        try {
+            $cs = Invoke-CimMethod -InputObject $vol -MethodName GetConversionStatus -ErrorAction Stop
+            if ($cs.ReturnValue -eq 0) {
+                $c = [int]$cs.ConversionStatus
+                if ($c -ge 0 -and $c -lt $convNames.Count) { $r.ConversionStatus = $convNames[$c] }
+                $r.EncryptionPercent = [int]$cs.EncryptionPercentage
+            }
+        } catch {}
+        try {
+            $sc = Invoke-CimMethod -InputObject $vol -MethodName GetSuspendCount -ErrorAction Stop
+            if ($sc.ReturnValue -eq 0) { $r.SuspendCount = [int]$sc.SuspendCount }
+        } catch {}
+        try {
+            $kp = Invoke-CimMethod -InputObject $vol -MethodName GetKeyProtectors -ErrorAction Stop
+            $names = New-Object System.Collections.Generic.List[string]
+            if ($kp.ReturnValue -eq 0) {
+                foreach ($id in @($kp.VolumeKeyProtectorID)) {
+                    if ([string]::IsNullOrEmpty([string]$id)) { continue }
+                    try {
+                        $kt = Invoke-CimMethod -InputObject $vol -MethodName GetKeyProtectorType -Arguments @{ VolumeKeyProtectorID = [string]$id } -ErrorAction Stop
+                        if ($kt.ReturnValue -eq 0) { $names.Add((ConvertTo-ToolkitKeyProtectorName -Type ([int]$kt.KeyProtectorType))) }
+                    } catch {}
+                }
+            }
+            $r.KeyProtectors = [string[]]$names.ToArray()
+        } catch {}
+    } else {
+        # 2. BitLocker module
+        try {
+            if (Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue) {
+                $bv = Get-BitLockerVolume -MountPoint $r.MountPoint -ErrorAction Stop
+                if ($null -ne $bv) {
+                    $r.Found = $true
+                    $r.Source = 'Get-BitLockerVolume'
+                    $r.Error = ''
+                    $prot = [string]$bv.ProtectionStatus
+                    if ($prot -eq 'On') { $r.ProtectionOn = $true; $r.Protection = 'On' }
+                    elseif ($prot -eq 'Off') { $r.ProtectionOn = $false; $r.Protection = 'Off' }
+                    $vs = [string]$bv.VolumeStatus
+                    if ($convNames -contains $vs) { $r.ConversionStatus = $vs }
+                    try { $r.EncryptionPercent = [int]$bv.EncryptionPercentage } catch {}
+                    $names = New-Object System.Collections.Generic.List[string]
+                    foreach ($k in @($bv.KeyProtector)) {
+                        if ($null -eq $k) { continue }
+                        switch ([string]$k.KeyProtectorType) {
+                            'Tpm'                      { $names.Add('TPM') }
+                            'TpmPin'                   { $names.Add('TpmPin') }
+                            'TpmStartupKey'            { $names.Add('TpmStartupKey') }
+                            'TpmPinStartupKey'         { $names.Add('TpmPinStartupKey') }
+                            'RecoveryPassword'         { $names.Add('RecoveryPassword') }
+                            'NumericalPassword'        { $names.Add('RecoveryPassword') }
+                            'ExternalKey'              { $names.Add('ExternalKey') }
+                            'Password'                 { $names.Add('Passphrase') }
+                            'TpmNetworkKey'            { $names.Add('TpmCertificate') }
+                            'AdAccountOrGroup'         { $names.Add('CngProtector') }
+                            default                    { $names.Add([string]$k.KeyProtectorType) }
+                        }
+                    }
+                    $r.KeyProtectors = [string[]]$names.ToArray()
+                }
+            }
+        } catch {
+            if ([string]::IsNullOrEmpty($r.Error)) { $r.Error = $_.Exception.Message }
+        }
+    }
+
+    $r.HasRecoveryPassword = (@($r.KeyProtectors) -contains 'RecoveryPassword')
+    $r.HasPreBootPin = ((@($r.KeyProtectors) -contains 'TpmPin') -or (@($r.KeyProtectors) -contains 'TpmPinStartupKey'))
+    foreach ($kpName in @('TpmPin', 'TpmStartupKey', 'TpmPinStartupKey', 'ExternalKey', 'Passphrase')) {
+        if (@($r.KeyProtectors) -contains $kpName) { $r.RequiresBootInput = $true }
+    }
+    # Protection off on an encrypted volume that still has protectors = suspended
+    if ($r.ProtectionOn -eq $false -and $r.ConversionStatus -ne 'FullyDecrypted' -and $r.ConversionStatus -ne 'Unknown' -and @($r.KeyProtectors).Count -gt 0) {
+        $r.Protection = 'Suspended'
+    }
+    return [PSCustomObject]$r
+}
+# <<< COMPONENT components/shared/Toolkit-BitLockerStatus.ps1
+
 # >>> COMPONENT components/Check-PhysicalDisks.ps1
 # ============================================================================
 # Component : Check-PhysicalDisks
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : List physical disks (Get-PhysicalDisk) and classify their health.
@@ -1823,7 +2000,7 @@ function Get-DiskHealthLevel {
 # >>> COMPONENT components/Check-StorageReliability.ps1
 # ============================================================================
 # Component : Check-StorageReliability
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Read the storage reliability counters (Get-StorageReliabilityCounter)
@@ -1867,7 +2044,7 @@ function Get-DiskReliabilityLevel {
 # >>> COMPONENT components/Check-VolumesDirtyBit.ps1
 # ============================================================================
 # Component : Check-VolumesDirtyBit
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Fixed volumes with a drive letter: file system, free space and the
@@ -1920,54 +2097,43 @@ function Get-FixedVolumeDirtySummary {
 # >>> COMPONENT components/Check-BitLockerStatus.ps1
 # ============================================================================
 # Component : Check-BitLockerStatus
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
-# Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
-# Purpose   : BitLocker / device encryption state of one volume, read from the
-#             Win32_EncryptableVolume class (works in every display language).
-#             Falls back to "manage-bde -status" text when WMI is unavailable.
-#             Read-only.
+# Depends on: components/shared/Toolkit-BitLockerStatus.ps1 (Get-ToolkitBitLockerState)
+# Purpose   : One readable line about BitLocker / device encryption on a volume
+#             for the report. The state comes from the shared, read-only
+#             Get-ToolkitBitLockerState (Win32_EncryptableVolume first, then
+#             Get-BitLockerVolume), so every toolkit gives the same answer and
+#             no translated manage-bde text is parsed. Read-only.
 # ============================================================================
 Set-StrictMode -Version 2.0
 
 function Get-SystemDriveBitLockerSummary {
     param([string]$MountPoint = $env:SystemDrive)
-    $conv = @{ 0 = 'fully decrypted'; 1 = 'fully encrypted'; 2 = 'encryption in progress'; 3 = 'decryption in progress'; 4 = 'encryption paused'; 5 = 'decryption paused' }
-    try {
-        $vol = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter ("DriveLetter='" + $MountPoint + "'") -ErrorAction Stop
-        if ($null -ne $vol) {
-            $prot = [int](Get-ToolkitSafeProperty -InputObject $vol -PropertyName 'ProtectionStatus' -DefaultValue 2)
-            $protText = switch ($prot) { 0 { 'protection off' } 1 { 'protection on' } default { 'protection unknown (volume locked)' } }
-            $pctText = ''
-            try {
-                $cs = Invoke-CimMethod -InputObject $vol -MethodName GetConversionStatus -ErrorAction Stop
-                if ([int]$cs.ReturnValue -eq 0) {
-                    $state = [int]$cs.ConversionStatus
-                    $label = if ($conv.ContainsKey($state)) { $conv[$state] } else { 'state ' + $state }
-                    $pctText = ', ' + $label + ', ' + $cs.EncryptionPercentage + ' percent encrypted'
-                }
-            } catch {}
-            return ($MountPoint + ' BitLocker ' + $protText + $pctText)
-        }
-    } catch {
-        Write-ToolkitDebugOnly ('[DEBUG] Win32_EncryptableVolume unavailable: ' + $_.Exception.Message)
+    $b = Get-ToolkitBitLockerState -MountPoint $MountPoint
+    if (-not $b.Found) {
+        $why = ''
+        if (-not [string]::IsNullOrEmpty([string]$b.Error)) { $why = ' (' + [string]$b.Error + ')' }
+        Write-ToolkitDebugOnly ('[DEBUG] BitLocker state not available for ' + $MountPoint + $why)
+        return ($MountPoint + ' BitLocker status not available' + $why)
     }
-    # Fallback: manage-bde text (English labels only; other languages show the raw lines)
-    try {
-        $res = Invoke-ToolkitNativeCommand -FilePath (Join-Path ([Environment]::SystemDirectory) 'manage-bde.exe') -Arguments @('-status', $MountPoint)
-        $lines = @($res.Output | Where-Object { $_ -match 'Protection Status|Percentage Encrypted' } | ForEach-Object { ([string]$_).Trim() })
-        if ($lines.Count -gt 0) { return ($MountPoint + ' ' + ($lines -join ' | ')) }
-        return ($MountPoint + ' BitLocker status not available (manage-bde exit ' + $res.ExitCode + ')')
-    } catch {
-        return ($MountPoint + ' BitLocker status not available')
+    $protText = switch ([string]$b.Protection) {
+        'On'        { 'protection on' }
+        'Off'       { 'protection off' }
+        'Suspended' { 'protection suspended' }
+        default     { 'protection unknown (volume locked?)' }
     }
+    $text = $MountPoint + ' BitLocker ' + $protText + ', ' + [string]$b.ConversionStatus
+    if ([int]$b.EncryptionPercent -ge 0) { $text += ', ' + [int]$b.EncryptionPercent + ' percent encrypted' }
+    if ([int]$b.SuspendCount -gt 0) { $text += ', resumes after ' + [int]$b.SuspendCount + ' restart(s)' }
+    return $text
 }
 # <<< COMPONENT components/Check-BitLockerStatus.ps1
 
 # >>> COMPONENT components/Check-StorageEvents.ps1
 # ============================================================================
 # Component : Check-StorageEvents
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : Critical, error and warning events from the storage drivers and
@@ -2004,7 +2170,7 @@ function Get-RecentStorageIoEvents {
 # >>> COMPONENT components/Invoke-OnlineChkdsk.ps1
 # ============================================================================
 # Component : Invoke-OnlineChkdsk
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Activity.ps1
 #             (Invoke-ToolkitProcessWithActivity)
@@ -2046,7 +2212,7 @@ function Invoke-SafeOnlineChkdskScan {
 # >>> COMPONENT components/DiskHealth-Main.ps1
 # ============================================================================
 # Component : DiskHealth-Main
-# Version   : 3.0.0
+# Version   : 3.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: every other component embedded in Invoke-SafeDiskHealthCheck.cmd
 # Purpose   : Entry point of the read-only disk health check. Opens the log,
