@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-VolumesDirtyBit
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Fixed volumes with a drive letter: file system, free space and the
@@ -29,7 +29,9 @@ function Get-FixedVolumeDirtySummary {
         $dl     = [string]$v.DriveLetter
         $cap    = [double](Get-ToolkitSafeProperty -InputObject $v -PropertyName 'Capacity' -DefaultValue 0)
         $free   = [double](Get-ToolkitSafeProperty -InputObject $v -PropertyName 'FreeSpace' -DefaultValue 0)
-        $pct    = if ($cap -gt 0) { [math]::Round((($free / $cap) * 100), 1) } else { 0 }
+        # A locked BitLocker data volume or an unformatted volume reports no capacity:
+        # FreePct is then $null (not readable), not 0 percent free.
+        $pct    = if ($cap -gt 0) { [math]::Round((($free / $cap) * 100), 1) } else { $null }
         $dirty  = Get-ToolkitSafeProperty -InputObject $v -PropertyName 'DirtyBitSet' -DefaultValue $null
         $source = 'Win32_Volume'
         if ($null -eq $dirty) {
@@ -47,4 +49,14 @@ function Get-FixedVolumeDirtySummary {
         })
     }
     return @($results)
+}
+
+function Get-VolumeHealthLevel {
+    # Dirty bit set or less than 10 percent free is critical. Less than 15 percent free,
+    # a dirty bit that could not be read, or free space that could not be read is a warning.
+    param([Parameter(Mandatory = $true)]$Volume)
+    if ($Volume.DirtyBitSet -eq $true) { return 'Critical' }
+    if ($null -ne $Volume.FreePct -and $Volume.FreePct -lt 10) { return 'Critical' }
+    if ($null -eq $Volume.FreePct -or $Volume.FreePct -lt 15 -or $null -eq $Volume.DirtyBitSet) { return 'Warning' }
+    return 'OK'
 }

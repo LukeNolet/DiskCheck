@@ -3,7 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Safe Disk Health Check - read-only disk and storage check for Windows 10/11
 :: File    : Invoke-SafeDiskHealthCheck.cmd (standalone, no other files needed)
-:: Version : 3.1.0
+:: Version : 3.2.0
 :: Runtime : PowerShell 7.x when installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Help    : Invoke-SafeDiskHealthCheck.cmd /?
 :: Source  : the PowerShell below is generated from components\ by
@@ -11,8 +11,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Safe Disk Health Check - read-only"
-set "TOOL_VERSION=3.1.0"
-set "TOOL_TITLE=Safe Disk Health Check v3.1.0"
+set "TOOL_VERSION=3.2.0"
+set "TOOL_TITLE=Safe Disk Health Check v3.2.0"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to read disk reliability counters, the NTFS"
 set "TOOL_ADMIN_REASON2=dirty bit, BitLocker and storage events, and to run chkdsk /scan. Nothing is changed."
 set "TOOL_UAC_DEFAULT=Y"
@@ -205,12 +205,15 @@ echo [INFO] Unable to launch Windows Terminal; continuing in the current console
 call :TOOL_ADAPTER
 if not exist "%PS_EXE%" set "PS_EXE=%PS5_EXE%"
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
+  "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Host ('[ERROR] PowerShell is running in ' + $ExecutionContext.SessionState.LanguageMode + ' mode (an AppLocker or Windows Defender Application Control policy). This tool needs FullLanguage mode; ask the administrator of this PC to allow it.') -ForegroundColor Red; exit 1 };" ^
   "$global:TOOLKIT_EXIT_CODE = $null; try { if (-not [string]::IsNullOrWhiteSpace($env:TOOL_TITLE)) { $Host.UI.RawUI.WindowTitle = $env:TOOL_TITLE } } catch {}; $p = $env:SCRIPT_PATH;" ^
   "$lines = [System.IO.File]::ReadAllLines($p, [System.Text.Encoding]::ASCII); $m = '#' + '===PS1_START==='; $idx = [Array]::IndexOf($lines, $m);" ^
   "if ($idx -lt 0) { [Console]::Error.WriteLine('[ERROR] Embedded payload marker not found.'); exit 1 }; $code = ($lines[($idx + 1)..($lines.Length - 1)] -join [Environment]::NewLine);" ^
   "try { & ([ScriptBlock]::Create($code)) } catch { Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }; if ($null -ne $global:TOOLKIT_EXIT_CODE) { exit [int]$global:TOOLKIT_EXIT_CODE };" ^
   "exit [int]$env:TOOL_DEFAULT_EXIT"
 set "PS_EXIT=%ERRORLEVEL%"
+:: Ctrl+C / Ctrl+Break end PowerShell with STATUS_CONTROL_C_EXIT (0xC000013A): report it as 1 (cancelled)
+if "%PS_EXIT%"=="-1073741510" set "PS_EXIT=1"
 
 :: 4. SAFETY NET: PowerShell ended while the no-scroll screen was still active
 :: (crash or forced exit). Leave the alternate buffer, then replay the output
@@ -221,7 +224,10 @@ echo.
 echo [INFO] The run ended before the screen was restored. Its output is repeated
 echo        below so you can scroll back and copy it.
 echo ----------------------------------------------------------------------------
-type "%TOOLKIT_REPLAY_FILE%"
+:: The file is UTF-8 (event messages on non-English Windows are not ASCII); "type" would print
+:: it in the OEM code page, so PowerShell prints it and "type" is only the fallback.
+"%PS5_EXE%" -NoProfile -ExecutionPolicy Bypass -Command "try { Write-Host ([System.IO.File]::ReadAllText($env:TOOLKIT_REPLAY_FILE, [System.Text.Encoding]::UTF8)) } catch { exit 1 }"
+if errorlevel 1 type "%TOOLKIT_REPLAY_FILE%"
 echo ----------------------------------------------------------------------------
 del /f /q "%TOOLKIT_REPLAY_FILE%" >nul 2>&1
 :TK_REPLAY_DONE
@@ -691,7 +697,7 @@ function Wait-ToolkitExitKey {
 # >>> COMPONENT components/shared/Toolkit-SessionGuards.ps1
 # ============================================================================
 # Component : Toolkit-SessionGuards
-# Version   : 1.0.0
+# Version   : 1.0.1
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: console/Toolkit-ScrollbackReplay.ps1 (Enter-/Exit-ToolkitAltBuffer)
 # Purpose   : Session-only console and power guards. Nothing is written to the
@@ -707,6 +713,11 @@ function Wait-ToolkitExitKey {
 # Source    : Merged from Windows11-EventViewer-Diagnostic v2.5.0
 #             (Session-Guards.ps1) and Windows11-AuditMode-Sysprep v3.1.0
 #             (Repair-ConsoleProgress.ps1).
+#             1.0.1: VT support is checked on the console itself, not assumed from
+#             WT_SESSION. A console window started from Windows Terminal (for
+#             example with "start" or a second UAC prompt) inherits WT_SESSION
+#             but is conhost.exe; without VT on, the no-scroll and taskbar escape
+#             codes were printed as text there.
 # ============================================================================
 Set-StrictMode -Version 2.0
 
@@ -719,6 +730,7 @@ $script:ToolkitGuardOutputMode       = [uint32]0
 $script:ToolkitGuardOutputModeSaved  = $false
 $script:ToolkitGuardSleepActive      = $false
 $script:ToolkitGuardIsWindowsTerminal = (-not [string]::IsNullOrEmpty($env:WT_SESSION))
+$script:ToolkitGuardVtOk             = $true
 
 function Initialize-ToolkitGuardInterop {
     if ($script:ToolkitGuardWin32Loaded) { return }
@@ -768,7 +780,7 @@ function Set-ToolkitTaskbarProgress {
         [Parameter(Mandatory = $false)]
         [int]$Percent = 0
     )
-    if (-not $script:ToolkitGuardIsWindowsTerminal) { return }
+    if (-not $script:ToolkitGuardIsWindowsTerminal -or -not $script:ToolkitGuardVtOk) { return }
     $p = [Math]::Max(0, [Math]::Min(100, $Percent))
     try {
         [Console]::Write(('{0}]9;4;{1};{2}{3}' -f [char]27, $State, $p, [char]7))
@@ -785,7 +797,8 @@ function Enter-ToolkitSessionGuards {
     Initialize-ToolkitGuardInterop
     $invalidHandle = New-Object System.IntPtr(-1)
     $quickEditOff = $false
-    $vtReady = $script:ToolkitGuardIsWindowsTerminal
+    $vtReady = $false
+    $vtKnown = $false
 
     if ($script:ToolkitGuardWin32Loaded) {
         # 1. Idle sleep guard
@@ -812,25 +825,28 @@ function Enter-ToolkitSessionGuards {
             }
         } catch {}
 
-        # 3. VT processing on conhost.exe so the alternate buffer escape codes work
-        if (-not $vtReady) {
-            try {
-                $hOut = [ToolkitConsoleGuard]::GetStdHandle([ToolkitConsoleGuard]::STD_OUTPUT_HANDLE)
-                $outMode = [uint32]0
-                $vtBit = [ToolkitConsoleGuard]::ENABLE_VIRTUAL_TERMINAL_PROCESSING
-                if ($hOut -ne [IntPtr]::Zero -and $hOut -ne $invalidHandle -and [ToolkitConsoleGuard]::GetConsoleMode($hOut, [ref]$outMode)) {
-                    if (([uint32]$outMode -band $vtBit) -ne 0) {
-                        $vtReady = $true
-                    } elseif ([ToolkitConsoleGuard]::SetConsoleMode($hOut, [uint32]([uint32]$outMode -bor $vtBit))) {
-                        $script:ToolkitGuardOutputHandle = $hOut
-                        $script:ToolkitGuardOutputMode = $outMode
-                        $script:ToolkitGuardOutputModeSaved = $true
-                        $vtReady = $true
-                    }
+        # 3. VT processing so the alternate buffer and taskbar escape codes work. Checked
+        #    on the console itself, also when WT_SESSION is set (see 1.0.1 above).
+        try {
+            $hOut = [ToolkitConsoleGuard]::GetStdHandle([ToolkitConsoleGuard]::STD_OUTPUT_HANDLE)
+            $outMode = [uint32]0
+            $vtBit = [ToolkitConsoleGuard]::ENABLE_VIRTUAL_TERMINAL_PROCESSING
+            if ($hOut -ne [IntPtr]::Zero -and $hOut -ne $invalidHandle -and [ToolkitConsoleGuard]::GetConsoleMode($hOut, [ref]$outMode)) {
+                $vtKnown = $true
+                if (([uint32]$outMode -band $vtBit) -ne 0) {
+                    $vtReady = $true
+                } elseif ([ToolkitConsoleGuard]::SetConsoleMode($hOut, [uint32]([uint32]$outMode -bor $vtBit))) {
+                    $script:ToolkitGuardOutputHandle = $hOut
+                    $script:ToolkitGuardOutputMode = $outMode
+                    $script:ToolkitGuardOutputModeSaved = $true
+                    $vtReady = $true
                 }
-            } catch {}
-        }
+            }
+        } catch {}
     }
+    # Output redirected or the console API unavailable: fall back to what WT_SESSION says
+    if (-not $vtKnown) { $vtReady = $script:ToolkitGuardIsWindowsTerminal }
+    $script:ToolkitGuardVtOk = $vtReady
 
     # 4. No-scroll alternate buffer (interactive, VT-capable, not redirected, no /AllowScroll)
     $noScroll = $false
@@ -891,7 +907,7 @@ function Exit-ToolkitSessionGuards {
 # >>> COMPONENT components/shared/Toolkit-Activity.ps1
 # ============================================================================
 # Component : Toolkit-Activity
-# Version   : 1.0.1
+# Version   : 1.0.2
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: optional console/Toolkit-SessionGuards.ps1 (Set-ToolkitTaskbarProgress,
 #             used for the Windows Terminal tab/taskbar indicator when loaded)
@@ -936,6 +952,10 @@ function Exit-ToolkitSessionGuards {
 # writes the OEM code page; both are detected. The program is never killed:
 # if the script is stopped with Ctrl+C the program keeps running and a warning
 # says so.
+#
+# 1.0.2: arguments are quoted with the Windows (CommandLineToArgvW) rules, so a
+# value ending in a backslash ("C:\Mount Dir\") no longer swallows its closing
+# quote; an exit code that cannot be read is reported as -1, never as 0.
 #
 # Call Stop-ToolkitActivity in the outermost finally block, BEFORE
 # Exit-ToolkitSessionGuards, so the title and taskbar are restored first.
@@ -1227,7 +1247,26 @@ function ConvertTo-ToolkitArgumentString {
         $s = [string]$a
         if ($s.Length -eq 0) { $parts.Add('""'); continue }
         if ($s.IndexOfAny([char[]]@(' ', "`t", '"')) -ge 0) {
-            $s = '"' + $s.Replace('"', '\"') + '"'
+            # CommandLineToArgvW / C runtime rules: backslashes are literal unless they
+            # come before a quote. Before an embedded quote they are doubled and the
+            # quote is escaped; before the closing quote they are doubled.
+            $sb = New-Object System.Text.StringBuilder
+            [void]$sb.Append([char]34)
+            $bs = 0
+            foreach ($ch in $s.ToCharArray()) {
+                if ($ch -eq [char]92) { $bs++; continue }
+                if ($ch -eq [char]34) {
+                    [void]$sb.Append([char]92, (2 * $bs) + 1)
+                    [void]$sb.Append([char]34)
+                    $bs = 0
+                    continue
+                }
+                if ($bs -gt 0) { [void]$sb.Append([char]92, $bs); $bs = 0 }
+                [void]$sb.Append($ch)
+            }
+            if ($bs -gt 0) { [void]$sb.Append([char]92, 2 * $bs) }
+            [void]$sb.Append([char]34)
+            $s = $sb.ToString()
         }
         $parts.Add($s)
     }
@@ -1425,7 +1464,9 @@ function Invoke-ToolkitProcessWithActivity {
         }
 
         $proc.WaitForExit()
-        $exitCode = [int]$proc.ExitCode
+        # Never turn an unreadable exit code into 0 (success): keep -1 instead
+        $ec = $proc.ExitCode
+        if ($null -ne $ec) { $exitCode = [int]$ec }
     } finally {
         Clear-ToolkitActivityStatus
         if ($null -ne $fs) { try { $fs.Dispose() } catch {} }
@@ -1631,7 +1672,7 @@ function Test-ToolkitFreeMemory {
 # >>> COMPONENT components/shared/Toolkit-Log.ps1
 # ============================================================================
 # Component : Toolkit-Log
-# Version   : 1.0.0
+# Version   : 1.0.1
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: nothing
 # Purpose   : Default UTF-8 (no BOM) debug log + Start-Transcript, opt-out with
@@ -1646,6 +1687,9 @@ function Test-ToolkitFreeMemory {
 #             output is not written to the transcript a second time.
 # Source    : Write-ToolkitLog.ps1 from the Audit Mode / Sysprep repo, v3.1.0.
 #             The fallback folder name is now a parameter instead of fixed.
+#             1.0.1: Start-Transcript uses -LiteralPath. With -Path, a folder name
+#             with [ or ] (for example "Tools [2025]") is read as a wildcard and
+#             the transcript silently did not start.
 # ============================================================================
 Set-StrictMode -Version 2.0
 
@@ -1683,7 +1727,7 @@ function Initialize-ToolkitLog {
     foreach ($dir in $candidates) {
         try {
             if (-not (Test-Path -LiteralPath $dir)) {
-                New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+                [void][System.IO.Directory]::CreateDirectory($dir)
             }
             $probe = Join-Path $dir ('.write_test_' + [Guid]::NewGuid().ToString('N'))
             [System.IO.File]::WriteAllText($probe, 'ok', $script:ToolkitUtf8NoBom)
@@ -1721,7 +1765,7 @@ function Initialize-ToolkitLog {
     }
 
     try {
-        Start-Transcript -Path $script:ToolkitTranscriptPath -Force -ErrorAction Stop | Out-Null
+        Start-Transcript -LiteralPath $script:ToolkitTranscriptPath -Force -ErrorAction Stop | Out-Null
         $script:ToolkitTranscriptOn = $true
     } catch {
         $script:ToolkitTranscriptOn = $false
@@ -1790,7 +1834,7 @@ function Stop-ToolkitLog {
 # >>> COMPONENT components/shared/Toolkit-BitLockerStatus.ps1
 # ============================================================================
 # Component : Toolkit-BitLockerStatus
-# Version   : 1.1.0
+# Version   : 1.1.1
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe,
 #             Administrator for full detail (Win32_EncryptableVolume)
 # Depends on: nothing (read-only; it never suspends or changes BitLocker)
@@ -1823,6 +1867,11 @@ function Stop-ToolkitLog {
 #             Get-SystemDriveBitLockerSummary (DiskCheck),
 #             Get-FixedVolumeBitLockerState (Audit Mode) and
 #             Test-BitLockerPreBootPin (System Repair Toolkit).
+#             1.1.1: "Suspended" is reported only for a FULLY encrypted volume.
+#             GetProtectionStatus returns PROTECTION OFF for a partially
+#             encrypted volume too (encryption still running or paused), so a
+#             volume being encrypted was wrongly shown as Suspended.
+#             Resolve-ToolkitBitLockerProtection holds the rule (tested offline).
 # ============================================================================
 Set-StrictMode -Version 2.0
 
@@ -1841,6 +1890,23 @@ function ConvertTo-ToolkitKeyProtectorName {
         10 { return 'CngProtector' }
         default { return 'Unknown' }
     }
+}
+
+function Resolve-ToolkitBitLockerProtection {
+    # Protection label from the raw values. GetProtectionStatus is OFF for a partially
+    # encrypted volume and when the key is in the clear (protectors disabled = suspended),
+    # so only a fully encrypted volume with protectors and protection off is Suspended.
+    param(
+        $ProtectionOn,
+        [string]$ConversionStatus = 'Unknown',
+        [int]$KeyProtectorCount = 0
+    )
+    if ($ProtectionOn -eq $true) { return 'On' }
+    if ($ProtectionOn -eq $false) {
+        if ($ConversionStatus -eq 'FullyEncrypted' -and $KeyProtectorCount -gt 0) { return 'Suspended' }
+        return 'Off'
+    }
+    return 'Unknown'
 }
 
 function Get-ToolkitBitLockerState {
@@ -1956,10 +2022,7 @@ function Get-ToolkitBitLockerState {
     foreach ($kpName in @('TpmPin', 'TpmStartupKey', 'TpmPinStartupKey', 'ExternalKey', 'Passphrase')) {
         if (@($r.KeyProtectors) -contains $kpName) { $r.RequiresBootInput = $true }
     }
-    # Protection off on an encrypted volume that still has protectors = suspended
-    if ($r.ProtectionOn -eq $false -and $r.ConversionStatus -ne 'FullyDecrypted' -and $r.ConversionStatus -ne 'Unknown' -and @($r.KeyProtectors).Count -gt 0) {
-        $r.Protection = 'Suspended'
-    }
+    $r.Protection = Resolve-ToolkitBitLockerProtection -ProtectionOn $r.ProtectionOn -ConversionStatus $r.ConversionStatus -KeyProtectorCount (@($r.KeyProtectors).Count)
     return [PSCustomObject]$r
 }
 # <<< COMPONENT components/shared/Toolkit-BitLockerStatus.ps1
@@ -1967,7 +2030,7 @@ function Get-ToolkitBitLockerState {
 # >>> COMPONENT components/Check-PhysicalDisks.ps1
 # ============================================================================
 # Component : Check-PhysicalDisks
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : List physical disks (Get-PhysicalDisk) and classify their health.
@@ -2000,7 +2063,7 @@ function Get-DiskHealthLevel {
 # >>> COMPONENT components/Check-StorageReliability.ps1
 # ============================================================================
 # Component : Check-StorageReliability
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Read the storage reliability counters (Get-StorageReliabilityCounter)
@@ -2044,7 +2107,7 @@ function Get-DiskReliabilityLevel {
 # >>> COMPONENT components/Check-VolumesDirtyBit.ps1
 # ============================================================================
 # Component : Check-VolumesDirtyBit
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Fixed volumes with a drive letter: file system, free space and the
@@ -2073,7 +2136,9 @@ function Get-FixedVolumeDirtySummary {
         $dl     = [string]$v.DriveLetter
         $cap    = [double](Get-ToolkitSafeProperty -InputObject $v -PropertyName 'Capacity' -DefaultValue 0)
         $free   = [double](Get-ToolkitSafeProperty -InputObject $v -PropertyName 'FreeSpace' -DefaultValue 0)
-        $pct    = if ($cap -gt 0) { [math]::Round((($free / $cap) * 100), 1) } else { 0 }
+        # A locked BitLocker data volume or an unformatted volume reports no capacity:
+        # FreePct is then $null (not readable), not 0 percent free.
+        $pct    = if ($cap -gt 0) { [math]::Round((($free / $cap) * 100), 1) } else { $null }
         $dirty  = Get-ToolkitSafeProperty -InputObject $v -PropertyName 'DirtyBitSet' -DefaultValue $null
         $source = 'Win32_Volume'
         if ($null -eq $dirty) {
@@ -2092,12 +2157,22 @@ function Get-FixedVolumeDirtySummary {
     }
     return @($results)
 }
+
+function Get-VolumeHealthLevel {
+    # Dirty bit set or less than 10 percent free is critical. Less than 15 percent free,
+    # a dirty bit that could not be read, or free space that could not be read is a warning.
+    param([Parameter(Mandatory = $true)]$Volume)
+    if ($Volume.DirtyBitSet -eq $true) { return 'Critical' }
+    if ($null -ne $Volume.FreePct -and $Volume.FreePct -lt 10) { return 'Critical' }
+    if ($null -eq $Volume.FreePct -or $Volume.FreePct -lt 15 -or $null -eq $Volume.DirtyBitSet) { return 'Warning' }
+    return 'OK'
+}
 # <<< COMPONENT components/Check-VolumesDirtyBit.ps1
 
 # >>> COMPONENT components/Check-BitLockerStatus.ps1
 # ============================================================================
 # Component : Check-BitLockerStatus
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-BitLockerStatus.ps1 (Get-ToolkitBitLockerState)
 # Purpose   : One readable line about BitLocker / device encryption on a volume
@@ -2133,7 +2208,7 @@ function Get-SystemDriveBitLockerSummary {
 # >>> COMPONENT components/Check-StorageEvents.ps1
 # ============================================================================
 # Component : Check-StorageEvents
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : Critical, error and warning events from the storage drivers and
@@ -2170,7 +2245,7 @@ function Get-RecentStorageIoEvents {
 # >>> COMPONENT components/Invoke-OnlineChkdsk.ps1
 # ============================================================================
 # Component : Invoke-OnlineChkdsk
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Activity.ps1
 #             (Invoke-ToolkitProcessWithActivity)
@@ -2212,7 +2287,7 @@ function Invoke-SafeOnlineChkdskScan {
 # >>> COMPONENT components/DiskHealth-Main.ps1
 # ============================================================================
 # Component : DiskHealth-Main
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: every other component embedded in Invoke-SafeDiskHealthCheck.cmd
 # Purpose   : Entry point of the read-only disk health check. Opens the log,
@@ -2281,13 +2356,11 @@ function Invoke-DiskHealthCheck {
         # 3. Volumes: free space and dirty bit
         Set-ToolkitActivityStep -Step 3 -Label 'Fixed volumes: free space and dirty bit'
         foreach ($v in @(Get-FixedVolumeDirtySummary)) {
-            $lvl = 'OK'
-            if ($v.DirtyBitSet -eq $true) { $lvl = 'Critical' }
-            elseif ($v.FreePct -lt 10) { $lvl = 'Critical' }
-            elseif ($v.FreePct -lt 15 -or $null -eq $v.DirtyBitSet) { $lvl = 'Warning' }
+            $lvl = Get-VolumeHealthLevel -Volume $v
             if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
             $dirtyText = if ($null -eq $v.DirtyBitSet) { 'not verified' } elseif ($v.DirtyBitSet) { 'SET (chkdsk will run at restart)' } else { 'clear' }
-            Write-DiskHealthLine ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | Free ' + $v.FreeGB + ' GB of ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%) | Dirty bit ' + $dirtyText) $lvl
+            $freeText = if ($null -eq $v.FreePct) { 'Free space not readable (locked or unformatted volume?)' } else { 'Free ' + $v.FreeGB + ' GB of ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%)' }
+            Write-DiskHealthLine ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | ' + $freeText + ' | Dirty bit ' + $dirtyText) $lvl
         }
 
         # 4. BitLocker

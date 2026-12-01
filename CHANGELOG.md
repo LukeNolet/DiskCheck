@@ -4,18 +4,37 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-01
+
+### Fixed
+- **No false "critical: 0% free" for volumes without a size.** A locked BitLocker data
+  drive or an unformatted volume reports no capacity, which was counted as 0 percent free
+  and made the whole check exit `2`. Free space is now "not readable" and a warning
+  (new `Get-VolumeHealthLevel`).
+- `tools/sync-components.mjs` had lost its "Source of truth" header lines compared with
+  the shared repository; copied again unchanged.
+
 ### Added
+- **Pester tests:** `tests/DiskCheck.Tests.ps1` (Pester 5, every call that would read or change the PC
+  is mocked) and `tests/Invoke-PesterTests.ps1`, which finds or installs Pester 5 and
+  exits with the number of failures. The new `.github/workflows/pester-tests.yml` runs them
+  on Windows with Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7.
+- README: every report line and how it is graded, what `chkdsk /scan` may do online,
+  the web viewer and tests; Sources add Microsoft Learn `fsutil dirty` wording.
 - `tools/check-shared-drift.mjs` from Powershell-sub-components 1.3.4, run by the
   updated `verify-toolkit.yml`: CI checks out the shared repository and fails if any
   shared component, the launcher block, a check script, the workflow or
   `.gitattributes` differs from it.
 
 ### Changed
+- **Shared components from Powershell-sub-components 1.3.5:** `tools/launcher-block.cmd`
+  (LAUNCHER v1 fixes: an unreadable PowerShell exit code is no longer reported as `0`,
+  Ctrl+C maps to exit `1`), `Toolkit-Activity` 1.0.2, `Toolkit-SessionGuards` 1.0.1 and
+  `Toolkit-Log` 1.0.1 (transcript works in folders whose name contains `[` or `]`), `Toolkit-BitLockerStatus` 1.1.1 (a volume that is still encrypting is no
+  longer reported as Suspended),
+  copied unchanged and re-embedded with `node tools/sync-components.mjs` and
+  `node tools/sync-launcher.mjs`.
 - `.gitattributes` replaced with the shared copy (adds the language-bar comment).
-
-### Fixed
-- `tools/sync-components.mjs` had lost its "Source of truth" header lines compared with
-  the shared repository; copied again unchanged.
 
 ## [3.1.0] - 2026-12-01
 
