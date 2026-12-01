@@ -2,7 +2,7 @@
 
 ![OS](https://img.shields.io/badge/OS-Windows%2010%20%7C%20Windows%2011-0078D4?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell)
-![Release](https://img.shields.io/badge/Release-v3.2.0-blue)
+![Release](https://img.shields.io/badge/Release-v3.3.0-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 A read-only disk and storage health check for Windows, written in PowerShell, for SSD,
@@ -40,7 +40,7 @@ Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll]
 | :--- | :--- | :--- | :--- |
 | 1 | Physical disks (`Get-PhysicalDisk`) | Health `Unhealthy` | Health `Warning` or `Unknown`, or no disks listed |
 | 2 | Reliability counters (`Get-StorageReliabilityCounter`) | Any uncorrected read or write errors | Wear 80% or more, temperature 65 C or more |
-| 3 | Fixed volumes with a drive letter (`Win32_Volume`; dirty bit from `DirtyBitSet`, else `fsutil dirty query`, English output only) | Dirty bit set, or less than 10% free | Less than 15% free, dirty bit could not be read, or free space could not be read (a locked BitLocker data drive or an unformatted volume has no size) |
+| 3 | Fixed volumes with a drive letter (`Win32_Volume`; dirty bit from `DirtyBitSet`, else `FSCTL_IS_VOLUME_DIRTY` asked of the file system (any display language), else `fsutil dirty query` (English output only)) | Dirty bit set, or less than 10% free | Less than 15% free, dirty bit could not be read, or free space could not be read (a locked BitLocker data drive or an unformatted volume has no size) |
 | 4 | BitLocker (shared `Toolkit-BitLockerStatus`: `Win32_EncryptableVolume`, then `Get-BitLockerVolume`) | | (information only) |
 | 5 | System log, last 14 days: critical, error and warning events from disk, Ntfs, stornvme, storahci, storport, volsnap | | Any such event |
 | 6 | `chkdsk C: /scan` (NTFS only, volume stays online; skipped with an `[INFO]` line on other file systems) | Exit `3`: errors need an offline repair, or the disk could not be checked, or any other code | Exit `1` (errors found and fixed) or `2` (cleanup done or pending) |
@@ -51,7 +51,8 @@ What each line on screen shows:
 * **Step 2:** temperature (C), wear (%), uncorrected read and write errors and power-on hours,
   or "the controller does not report reliability counters".
 * **Step 3:** drive letter, file system, free GB of total GB (%), and the dirty bit
-  (`clear`, `SET (chkdsk will run at restart)` or `not verified`).
+  (`clear`, `SET (chkdsk will run at restart)` or `not verified`). The debug log names
+  where the dirty bit came from: `Win32_Volume`, `FSCTL` or `fsutil`.
 * **Step 4:** protection (on, off, suspended, unknown), conversion status, percent
   encrypted and, when suspended, the restarts left before protection resumes.
 * **Step 5:** the number of events, then up to ten groups `source, event ID : count, last date`.
@@ -79,6 +80,14 @@ for you.
 | `1` | Error while checking, not administrator, or UAC declined |
 | `2` | At least one critical finding |
 
+When the script was started without Administrator rights and you accept the UAC prompt,
+the first window waits for the elevated window and ends with the same exit code (Ctrl+C in
+the elevated window gives `1`). If the elevated window hands the run to Windows Terminal,
+that code cannot be read and the first window ends with `0`; add `/NoWT` when a script or
+scheduled task needs the real code. Each run also deletes the toolkit's own temporary files
+in `%TEMP%` (`tk_paused_*`, `tk_replay_*`, `tk_proc_*`) that are more than a day old, which
+Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
+
 ## Logs, running indicator and memory
 
 * **Log:** `logs\` next to the script, or `%PUBLIC%\Documents\SafeDiskHealthCheck-Logs`.
@@ -98,7 +107,7 @@ for you.
 | `components\*.ps1` | The checks. Edit these, then run `node tools/sync-components.mjs` |
 | `components\shared\*.ps1` | Verbatim copies of [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-). Do not edit here |
 | `docs\Windows11_DiskHealth_Guide.pdf` | Technician guide |
-| `tests\DiskCheck.Tests.ps1`, `tests\Invoke-PesterTests.ps1` | Pester 5 unit tests (disks, volumes, chkdsk and fsutil mocked). Run `powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-PesterTests.ps1` |
+| `tests\DiskCheck.Tests.ps1`, `tests\Invoke-PesterTests.ps1` | Pester 5 unit tests (disks, volumes, chkdsk and fsutil mocked; on Windows one read-only FSCTL dirty-bit query of the system drive runs). Run `powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-PesterTests.ps1` |
 | `src\`, `index.html` | React/Vite viewer app: findings, simulator, file inspector with the original and fixed files, reference guide. `npm run dev` starts it |
 | `tools\` | Launcher sync, component sync and verification scripts |
 | `GEMINI.md` | Rules for AI assistants |
@@ -114,6 +123,7 @@ function is defined, no repair switches, ASCII and CRLF).
 
 - [chkdsk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk) - Microsoft Learn: `/scan` is NTFS only and runs online; exit codes 0 to 3; `/f` needs the volume locked.
 - [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: `fsutil dirty query`, its "is dirty" / "is not dirty" output, and what the dirty bit means.
+- [FSCTL_IS_VOLUME_DIRTY](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_is_volume_dirty) - Microsoft Learn: the control code that returns the dirty flag (`VOLUME_IS_DIRTY`) of a volume handle, used when `Win32_Volume` does not report it.
 - [Win32_EncryptableVolume class](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) - Microsoft Learn: BitLocker `ProtectionStatus` and `ConversionStatus` values.
 - [Get-PhysicalDisk](https://learn.microsoft.com/en-us/powershell/module/storage/get-physicaldisk) - Microsoft Learn: `HealthStatus` and `OperationalStatus` of each physical disk.
 - [Get-WinEvent](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-winevent) - Microsoft Learn: storage and file system events with `-FilterHashtable`.
