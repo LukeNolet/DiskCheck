@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-StorageEvents
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : Critical, error and warning events from the storage drivers and
@@ -20,7 +20,7 @@ function Get-RecentStorageIoEvents {
         [int]$MaxPerProvider = 200
     )
     $since = (Get-Date).AddDays(-$Days)
-    $all = New-Object System.Collections.Generic.List[object]
+    $all = [System.Collections.Generic.List[object]]::new()
     foreach ($p in $script:DiskHealthEventProviders) {
         $filter = @{ LogName = 'System'; ProviderName = $p; Level = @(1, 2, 3); StartTime = $since }
         try {

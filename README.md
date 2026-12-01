@@ -2,14 +2,16 @@
 
 ![OS](https://img.shields.io/badge/OS-Windows%2010%20%7C%20Windows%2011-0078D4?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell)
-![Release](https://img.shields.io/badge/Release-v3.1.0-blue)
+![Release](https://img.shields.io/badge/Release-v3.2.0-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 A read-only disk and storage health check for Windows, written in PowerShell, for SSD,
 NVMe and hard drives. It looks at physical disk health, the drive reliability counters (temperature, wear, uncorrected errors), free
 space and the NTFS dirty bit on each fixed volume, BitLocker, recent storage driver
 and file system events, and runs an online `chkdsk /scan` on the Windows drive. It
-then gives one plain verdict. It never repairs, formats or changes a disk.
+then gives one plain verdict. It never formats, partitions or repairs a disk offline and
+never schedules a restart check; the only thing it starts is the online `chkdsk /scan`
+described below.
 
 Use it before a Windows repair or feature update, or when a PC freezes, gets slow or
 logs disk errors.
@@ -38,10 +40,29 @@ Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll]
 | :--- | :--- | :--- | :--- |
 | 1 | Physical disks (`Get-PhysicalDisk`) | Health `Unhealthy` | Health `Warning` or `Unknown`, or no disks listed |
 | 2 | Reliability counters (`Get-StorageReliabilityCounter`) | Any uncorrected read or write errors | Wear 80% or more, temperature 65 C or more |
-| 3 | Fixed volumes | Dirty bit set, or less than 10% free | Less than 15% free, or dirty bit could not be read |
+| 3 | Fixed volumes with a drive letter (`Win32_Volume`; dirty bit from `DirtyBitSet`, else `fsutil dirty query`, English output only) | Dirty bit set, or less than 10% free | Less than 15% free, dirty bit could not be read, or free space could not be read (a locked BitLocker data drive or an unformatted volume has no size) |
 | 4 | BitLocker (shared `Toolkit-BitLockerStatus`: `Win32_EncryptableVolume`, then `Get-BitLockerVolume`) | | (information only) |
 | 5 | System log, last 14 days: critical, error and warning events from disk, Ntfs, stornvme, storahci, storport, volsnap | | Any such event |
-| 6 | `chkdsk C: /scan` (NTFS only, volume stays online) | Exit `3`: errors need an offline repair, or the disk could not be checked | Exit `1` (fixed) or `2` (cleanup pending) |
+| 6 | `chkdsk C: /scan` (NTFS only, volume stays online; skipped with an `[INFO]` line on other file systems) | Exit `3`: errors need an offline repair, or the disk could not be checked, or any other code | Exit `1` (errors found and fixed) or `2` (cleanup done or pending) |
+
+What each line on screen shows:
+
+* **Step 1:** one line per disk: number, name, media and bus type, size, `Health=` and `Status=`.
+* **Step 2:** temperature (C), wear (%), uncorrected read and write errors and power-on hours,
+  or "the controller does not report reliability counters".
+* **Step 3:** drive letter, file system, free GB of total GB (%), and the dirty bit
+  (`clear`, `SET (chkdsk will run at restart)` or `not verified`).
+* **Step 4:** protection (on, off, suspended, unknown), conversion status, percent
+  encrypted and, when suspended, the restarts left before protection resumes.
+* **Step 5:** the number of events, then up to ten groups `source, event ID : count, last date`.
+* **Step 6:** chkdsk exit code, its meaning and how long it took. On exit `3` it adds the
+  advice to back up and run `chkdsk C: /f` yourself.
+* **Verdict:** `[CRITICAL] N critical finding(s) and M warning(s)` (exit `2`),
+  `[WARN] No critical findings, M warning(s)` or `[PASS] ...` (exit `0`).
+
+About `chkdsk /scan`: Microsoft Learn describes it as an online scan for NTFS. Exit `1`
+means chkdsk found and fixed errors while the volume stayed online; anything that needs the
+volume locked is left for an offline `chkdsk /f`, which this tool never runs.
 
 Many USB enclosures and RAID controllers do not report reliability counters; the check
 says so instead of guessing.
@@ -77,20 +98,22 @@ for you.
 | `components\*.ps1` | The checks. Edit these, then run `node tools/sync-components.mjs` |
 | `components\shared\*.ps1` | Verbatim copies of [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-). Do not edit here |
 | `docs\Windows11_DiskHealth_Guide.pdf` | Technician guide |
-| `src\`, `index.html` | React/Vite viewer app |
+| `tests\DiskCheck.Tests.ps1`, `tests\Invoke-PesterTests.ps1` | Pester 5 unit tests (disks, volumes, chkdsk and fsutil mocked). Run `powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-PesterTests.ps1` |
+| `src\`, `index.html` | React/Vite viewer app: findings, simulator, file inspector with the original and fixed files, reference guide. `npm run dev` starts it |
 | `tools\` | Launcher sync, component sync and verification scripts |
 | `GEMINI.md` | Rules for AI assistants |
 
 Every pull request runs `tools/verify-toolkit.mjs` (ASCII, CRLF, shared launcher block,
 versions), `tools/sync-components.mjs --check`, and `tools/Test-ToolkitLaunchers.ps1` on
-Windows with Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7. `npm test`
+Windows with Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7, and
+`.github/workflows/pester-tests.yml` runs the Pester tests on the same three. `npm test`
 runs static checks on the tool (every embedded component exists, every called toolkit
 function is defined, no repair switches, ASCII and CRLF).
 
 ## Sources
 
 - [chkdsk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk) - Microsoft Learn: `/scan` is NTFS only and runs online; exit codes 0 to 3; `/f` needs the volume locked.
-- [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: `fsutil dirty query` and what the dirty bit means.
+- [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: `fsutil dirty query`, its "is dirty" / "is not dirty" output, and what the dirty bit means.
 - [Win32_EncryptableVolume class](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) - Microsoft Learn: BitLocker `ProtectionStatus` and `ConversionStatus` values.
 - [Get-PhysicalDisk](https://learn.microsoft.com/en-us/powershell/module/storage/get-physicaldisk) - Microsoft Learn: `HealthStatus` and `OperationalStatus` of each physical disk.
 - [Get-WinEvent](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-winevent) - Microsoft Learn: storage and file system events with `-FilterHashtable`.

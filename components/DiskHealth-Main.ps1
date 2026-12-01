@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : DiskHealth-Main
-# Version   : 3.1.0
+# Version   : 3.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: every other component embedded in Invoke-SafeDiskHealthCheck.cmd
 # Purpose   : Entry point of the read-only disk health check. Opens the log,
@@ -69,13 +69,11 @@ function Invoke-DiskHealthCheck {
         # 3. Volumes: free space and dirty bit
         Set-ToolkitActivityStep -Step 3 -Label 'Fixed volumes: free space and dirty bit'
         foreach ($v in @(Get-FixedVolumeDirtySummary)) {
-            $lvl = 'OK'
-            if ($v.DirtyBitSet -eq $true) { $lvl = 'Critical' }
-            elseif ($v.FreePct -lt 10) { $lvl = 'Critical' }
-            elseif ($v.FreePct -lt 15 -or $null -eq $v.DirtyBitSet) { $lvl = 'Warning' }
+            $lvl = Get-VolumeHealthLevel -Volume $v
             if ($lvl -eq 'Critical') { $crit++ } elseif ($lvl -eq 'Warning') { $warn++ }
             $dirtyText = if ($null -eq $v.DirtyBitSet) { 'not verified' } elseif ($v.DirtyBitSet) { 'SET (chkdsk will run at restart)' } else { 'clear' }
-            Write-DiskHealthLine ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | Free ' + $v.FreeGB + ' GB of ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%) | Dirty bit ' + $dirtyText) $lvl
+            $freeText = if ($null -eq $v.FreePct) { 'Free space not readable (locked or unformatted volume?)' } else { 'Free ' + $v.FreeGB + ' GB of ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%)' }
+            Write-DiskHealthLine ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | ' + $freeText + ' | Dirty bit ' + $dirtyText) $lvl
         }
 
         # 4. BitLocker
