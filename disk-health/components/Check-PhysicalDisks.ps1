@@ -6,9 +6,7 @@ function Get-PhysicalDiskSummary {
     try {
         $physDisks = @(Get-PhysicalDisk -ErrorAction Stop | Sort-Object -Property DeviceId)
     } catch {
-        if (Get-Command -Name 'Write-ToolkitDebug' -ErrorAction SilentlyContinue) {
-            Write-ToolkitDebug -Level 'WARN' ('Get-PhysicalDisk failed: ' + $_.Exception.Message)
-        }
+        Write-ToolkitDebugOnly ('[WARN] Get-PhysicalDisk failed: ' + $_.Exception.Message)
     }
     return $physDisks
 }

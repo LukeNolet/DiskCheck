@@ -5,11 +5,11 @@ function Get-DiskReliabilitySummary {
     param([Parameter(Mandatory)]$PhysicalDisk)
     try {
         $rel = Get-StorageReliabilityCounter -PhysicalDisk $PhysicalDisk -ErrorAction Stop
-        $temp = Get-SafeProp $rel 'Temperature' 'N/A'
-        $wear = Get-SafeProp $rel 'Wear' 'N/A'
-        $rErr = Get-SafeProp $rel 'ReadErrorsUncorrected' 0
-        $wErr = Get-SafeProp $rel 'WriteErrorsUncorrected' 0
-        $poh  = Get-SafeProp $rel 'PowerOnHours' 'N/A'
+        $temp = Get-ToolkitSafeProperty -InputObject $rel -PropertyName 'Temperature' -DefaultValue 'N/A'
+        $wear = Get-ToolkitSafeProperty -InputObject $rel -PropertyName 'Wear' -DefaultValue 'N/A'
+        $rErr = Get-ToolkitSafeProperty -InputObject $rel -PropertyName 'ReadErrorsUncorrected' -DefaultValue 0
+        $wErr = Get-ToolkitSafeProperty -InputObject $rel -PropertyName 'WriteErrorsUncorrected' -DefaultValue 0
+        $poh  = Get-ToolkitSafeProperty -InputObject $rel -PropertyName 'PowerOnHours' -DefaultValue 'N/A'
         return [PSCustomObject]@{
             Supported    = $true
             Temperature  = $temp
@@ -19,9 +19,7 @@ function Get-DiskReliabilitySummary {
             PowerOnHours = $poh
         }
     } catch {
-        if (Get-Command -Name 'Write-ToolkitDebug' -ErrorAction SilentlyContinue) {
-            Write-ToolkitDebug -Level 'DEBUG' ('Get-StorageReliabilityCounter skipped on Disk ' + $PhysicalDisk.DeviceId + ': ' + $_.Exception.Message)
-        }
+        Write-ToolkitDebugOnly ('[DEBUG] Get-StorageReliabilityCounter skipped on Disk ' + $PhysicalDisk.DeviceId + ': ' + $_.Exception.Message)
         return [PSCustomObject]@{ Supported = $false; Temperature = 'N/A'; Wear = 'N/A'; ReadErrors = 0; WriteErrors = 0; PowerOnHours = 'N/A' }
     }
 }

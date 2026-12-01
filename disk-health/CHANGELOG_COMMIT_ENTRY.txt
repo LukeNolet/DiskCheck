@@ -1,1 +1,1 @@
-docs(disk-health): fix README drift across all modules and expand Event Viewer [AI_INSTRUCTIONS] with exported CSV/companion file inventory and strict caution/verification rules without modifying code logic (v2.3.82)
+refactor(disk-health): v2.4.0 load shared sub-components v1.0.0 from disk-health/shared, no-scroll with copyable replay at exit, NativeCommandError-safe fsutil/chkdsk/manage-bde

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-:: Version: 2.3.81
+:: Version: 2.4.0
 set "SCRIPT_PATH=%~f0"
 set "SCRIPT_DIR=%~dp0"
 set "SYS_DIR=%SystemRoot%\System32"
@@ -128,11 +128,13 @@ $global:ProgressPreference = 'SilentlyContinue'
 
 $ScriptPath = if (-not [string]::IsNullOrWhiteSpace($env:SCRIPT_PATH)) { $env:SCRIPT_PATH } elseif ($MyInvocation.MyCommand.Path) { $MyInvocation.MyCommand.Path } else { '' }
 $ScriptDir  = if (-not [string]::IsNullOrWhiteSpace($env:SCRIPT_DIR)) { $env:SCRIPT_DIR.TrimEnd('\') } elseif ($ScriptPath) { [System.IO.Path]::GetDirectoryName($ScriptPath) } else { (Get-Location).Path }
-$RootDir    = [System.IO.Path]::GetDirectoryName($ScriptDir)
 $CompDir    = Join-Path $ScriptDir 'components'
+$SharedDir  = Join-Path $ScriptDir 'shared'
 
-foreach ($sFile in @('Toolkit-Common.ps1', 'Toolkit-DebugLog.ps1', 'Toolkit-SessionGuards.ps1')) {
-    $sPath = Join-Path (Join-Path $RootDir 'shared') $sFile
+# Shared sub-components, copied verbatim from LukeNolet/Powershell-sub-components- (components/).
+# Order matters: Toolkit-SessionGuards depends on Toolkit-ScrollbackReplay.
+foreach ($sFile in @('Toolkit-SafeHelpers.ps1', 'Toolkit-Log.ps1', 'Toolkit-ScrollbackReplay.ps1', 'Toolkit-SessionGuards.ps1')) {
+    $sPath = Join-Path $SharedDir $sFile
     if (-not (Test-Path -LiteralPath $sPath)) {
         Write-Host ('[ERROR] Missing required shared component: ' + $sPath) -ForegroundColor Red
         exit 1
@@ -156,26 +158,35 @@ foreach ($cFile in @(
     . $cPath
 }
 
+# Disk-health only: stage text in the window title + Windows Terminal taskbar progress.
+# No shared equivalent exists, so it stays local and builds on Set-ToolkitTaskbarProgress.
+function Update-DiskHealthProgress {
+    param([string]$Stage, [string]$Operation, [int]$Percent)
+    try { $Host.UI.RawUI.WindowTitle = ('Disk Health - ' + $Stage + ': ' + $Operation) } catch {}
+    Set-ToolkitTaskbarProgress -State 1 -Percent $Percent
+    Write-ToolkitDebugOnly ('[PROGRESS] ' + $Stage + ' ' + $Percent + '% ' + $Operation)
+}
+
 $exitCode = 1
 try {
-    Enter-RepairSessionGuards
-    $env:LOG_FILE = Initialize-ToolkitDebugLog -PreferredDir $ScriptDir -Prefix 'SafeDiskHealthCheck'
+    [void](Enter-ToolkitSessionGuards -AllowScroll ($env:TOOLKIT_ALLOW_SCROLL -eq '1') -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1'))
+    $env:LOG_FILE = Initialize-ToolkitLog -PreferredDir $ScriptDir -Prefix 'SafeDiskHealthCheck' -FallbackFolderName 'SafeDiskHealthCheck-Logs'
 
-    Write-ToolkitUI '============================================================================' 'Cyan'
-    Write-ToolkitUI '  Windows 11 Safe Disk & Storage Health Audit (v2.3.81 | PS 5.1 & 7.x)' 'Cyan'
-    Write-ToolkitUI '  (Non-Destructive SMART, Reliability, NTFS Dirty-Bit & Online chkdsk /scan)' 'DarkCyan'
-    Write-ToolkitUI '============================================================================' 'Cyan'
-    Write-ToolkitUI ('[INFO] Host: ' + $env:COMPUTERNAME + ' | PowerShell: ' + $PSVersionTable.PSVersion + ' (' + $PSVersionTable.PSEdition + ')') 'DarkCyan'
-    Write-ToolkitUI '' 'White'
+    Write-ToolkitLog '============================================================================' 'Cyan'
+    Write-ToolkitLog '  Windows 11 Safe Disk & Storage Health Audit (v2.4.0 | PS 5.1 & 7.x)' 'Cyan'
+    Write-ToolkitLog '  (Non-Destructive SMART, Reliability, NTFS Dirty-Bit & Online chkdsk /scan)' 'DarkCyan'
+    Write-ToolkitLog '============================================================================' 'Cyan'
+    Write-ToolkitLog ('[INFO] Host: ' + $env:COMPUTERNAME + ' | PowerShell: ' + $PSVersionTable.PSVersion + ' (' + $PSVersionTable.PSEdition + ')') 'DarkCyan'
+    Write-ToolkitLog '' 'White'
 
     $critFlags = 0
     $warnFlags = 0
 
-    Update-RepairProgressBar -Stage 'Step 1/6' -Operation 'Querying physical disks & health status' -Percent 15 -ActivityPrefix 'Disk Health'
-    Write-ToolkitUI '[1/6] Physical Disks (Storage Subsystem)' 'Cyan'
+    Update-DiskHealthProgress -Stage 'Step 1/6' -Operation 'Querying physical disks & health status' -Percent 15
+    Write-ToolkitLog '[1/6] Physical Disks (Storage Subsystem)' 'Cyan'
     [object[]]$physDisks = @(Get-PhysicalDiskSummary)
     if ($physDisks.Count -eq 0) {
-        Write-ToolkitUI '  [WARN] Get-PhysicalDisk returned no disks (storage provider unavailable).' 'Yellow'
+        Write-ToolkitLog '  [WARN] Get-PhysicalDisk returned no disks (storage provider unavailable).' 'Yellow'
         $warnFlags++
     } else {
         foreach ($d in $physDisks) {
@@ -183,17 +194,17 @@ try {
             $hs   = [string]$d.HealthStatus
             $os   = [string]$d.OperationalStatus
             $col  = if ($hs -eq 'Healthy') { 'Green' } elseif ($hs -eq 'Warning') { $warnFlags++; 'Yellow' } else { $critFlags++; 'Red' }
-            Write-ToolkitUI ('  Disk ' + $d.DeviceId + ' | ' + $d.FriendlyName + ' | ' + $d.MediaType + '/' + $d.BusType + ' | ' + $szGB + ' GB | Health=' + $hs + ' | Op=' + $os) $col
+            Write-ToolkitLog ('  Disk ' + $d.DeviceId + ' | ' + $d.FriendlyName + ' | ' + $d.MediaType + '/' + $d.BusType + ' | ' + $szGB + ' GB | Health=' + $hs + ' | Op=' + $os) $col
         }
     }
-    Write-ToolkitUI '' 'White'
+    Write-ToolkitLog '' 'White'
 
-    Update-RepairProgressBar -Stage 'Step 2/6' -Operation 'Reading SMART / Storage Reliability Counters' -Percent 35 -ActivityPrefix 'Disk Health'
-    Write-ToolkitUI '[2/6] Storage Reliability Counters (SMART Telemetry)' 'Cyan'
+    Update-DiskHealthProgress -Stage 'Step 2/6' -Operation 'Reading SMART / Storage Reliability Counters' -Percent 35
+    Write-ToolkitLog '[2/6] Storage Reliability Counters (SMART Telemetry)' 'Cyan'
     foreach ($d in $physDisks) {
         $rel = Get-DiskReliabilitySummary -PhysicalDisk $d
         if (-not $rel.Supported) {
-            Write-ToolkitUI ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): Reliability counters unsupported by controller.') 'Gray'
+            Write-ToolkitLog ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): Reliability counters unsupported by controller.') 'Gray'
         } else {
             $c = 'Green'
             if (([string]$rel.ReadErrors -match '^\d+$' -and [int]$rel.ReadErrors -gt 0) -or ([string]$rel.WriteErrors -match '^\d+$' -and [int]$rel.WriteErrors -gt 0)) {
@@ -203,79 +214,81 @@ try {
             } elseif ([string]$rel.Temperature -match '^\d+$' -and [int]$rel.Temperature -ge 65) {
                 $warnFlags++; $c = 'Yellow'
             }
-            Write-ToolkitUI ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): Temp=' + $rel.Temperature + 'C | Wear=' + $rel.Wear + '% | ReadErr=' + $rel.ReadErrors + ' | WriteErr=' + $rel.WriteErrors + ' | PowerOnHrs=' + $rel.PowerOnHours) $c
+            Write-ToolkitLog ('  Disk ' + $d.DeviceId + ' (' + $d.FriendlyName + '): Temp=' + $rel.Temperature + 'C | Wear=' + $rel.Wear + '% | ReadErr=' + $rel.ReadErrors + ' | WriteErr=' + $rel.WriteErrors + ' | PowerOnHrs=' + $rel.PowerOnHours) $c
         }
     }
-    Write-ToolkitUI '' 'White'
+    Write-ToolkitLog '' 'White'
 
-    Update-RepairProgressBar -Stage 'Step 3/6' -Operation 'Checking fixed volume free space & NTFS dirty bits' -Percent 55 -ActivityPrefix 'Disk Health'
-    Write-ToolkitUI '[3/6] Fixed Volumes & NTFS Dirty-Bit Check (Win32_Volume)' 'Cyan'
+    Update-DiskHealthProgress -Stage 'Step 3/6' -Operation 'Checking fixed volume free space & NTFS dirty bits' -Percent 55
+    Write-ToolkitLog '[3/6] Fixed Volumes & NTFS Dirty-Bit Check (Win32_Volume)' 'Cyan'
     foreach ($v in @(Get-FixedVolumeDirtySummary)) {
         $col = 'Green'
         if ($v.DirtyBitSet -eq $true) { $critFlags++; $col = 'Red' }
         elseif ($v.FreePct -lt 10) { $critFlags++; $col = 'Red' }
         elseif ($v.FreePct -lt 15) { $warnFlags++; $col = 'Yellow' }
         $dbDisp = if ($null -eq $v.DirtyBitSet) { 'Unverified' } else { $v.DirtyBitSet }
-        Write-ToolkitUI ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | Free=' + $v.FreeGB + ' GB / ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%) | DirtyBit=' + $dbDisp) $col
+        Write-ToolkitLog ('  ' + $v.DriveLetter + ' [' + $v.FileSystem + '] | Free=' + $v.FreeGB + ' GB / ' + $v.CapacityGB + ' GB (' + $v.FreePct + '%) | DirtyBit=' + $dbDisp) $col
     }
-    Write-ToolkitUI '' 'White'
+    Write-ToolkitLog '' 'White'
 
-    Update-RepairProgressBar -Stage 'Step 4/6' -Operation 'Checking BitLocker / Device Encryption status' -Percent 70 -ActivityPrefix 'Disk Health'
-    Write-ToolkitUI '[4/6] BitLocker / Device Encryption Status' 'Cyan'
-    Write-ToolkitUI ('  ' + (Get-SystemDriveBitLockerSummary -MountPoint $env:SystemDrive)) 'White'
-    Write-ToolkitUI '' 'White'
+    Update-DiskHealthProgress -Stage 'Step 4/6' -Operation 'Checking BitLocker / Device Encryption status' -Percent 70
+    Write-ToolkitLog '[4/6] BitLocker / Device Encryption Status' 'Cyan'
+    Write-ToolkitLog ('  ' + (Get-SystemDriveBitLockerSummary -MountPoint $env:SystemDrive)) 'White'
+    Write-ToolkitLog '' 'White'
 
-    Update-RepairProgressBar -Stage 'Step 5/6' -Operation 'Scanning Event Viewer for 14-day storage I/O errors' -Percent 85 -ActivityPrefix 'Disk Health'
-    Write-ToolkitUI '[5/6] Event Viewer Storage & WHEA I/O Errors (Last 14 Days)' 'Cyan'
+    Update-DiskHealthProgress -Stage 'Step 5/6' -Operation 'Scanning Event Viewer for 14-day storage I/O errors' -Percent 85
+    Write-ToolkitLog '[5/6] Event Viewer Storage & WHEA I/O Errors (Last 14 Days)' 'Cyan'
     [object[]]$ioEvs = @(Get-RecentStorageIoEvents -Days 14)
     if ($ioEvs.Count -eq 0) {
-        Write-ToolkitUI '  [PASS] 0 disk, NTFS, NVMe, AHCI, or WHEA storage errors in the last 14 days.' 'Green'
+        Write-ToolkitLog '  [PASS] 0 disk, NTFS, NVMe, AHCI, or WHEA storage errors in the last 14 days.' 'Green'
     } else {
         $warnFlags++
-        Write-ToolkitUI ('  [WARN] Found ' + $ioEvs.Count + ' storage/WHEA event(s) in the last 14 days:') 'Yellow'
+        Write-ToolkitLog ('  [WARN] Found ' + $ioEvs.Count + ' storage/WHEA event(s) in the last 14 days:') 'Yellow'
         foreach ($g in ($ioEvs | Group-Object ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 8)) {
-            Write-ToolkitUI ('         - ' + $g.Name + ' : ' + $g.Count + 'x') 'Yellow'
+            Write-ToolkitLog ('         - ' + $g.Name + ' : ' + $g.Count + 'x') 'Yellow'
         }
     }
-    Write-ToolkitUI '' 'White'
+    Write-ToolkitLog '' 'White'
 
-    Update-RepairProgressBar -Stage 'Step 6/6' -Operation 'Running non-destructive online chkdsk /scan on OS drive' -Percent 95 -ActivityPrefix 'Disk Health'
-    Write-ToolkitUI ('[6/6] Online Non-Destructive NTFS Check (chkdsk ' + $env:SystemDrive + ' /scan)') 'Cyan'
+    Update-DiskHealthProgress -Stage 'Step 6/6' -Operation 'Running non-destructive online chkdsk /scan on OS drive' -Percent 95
+    Write-ToolkitLog ('[6/6] Online Non-Destructive NTFS Check (chkdsk ' + $env:SystemDrive + ' /scan)') 'Cyan'
     $chkRes = Invoke-SafeOnlineChkdskScan -DriveLetter $env:SystemDrive
     if ($chkRes.Skipped) {
-        Write-ToolkitUI ('  [INFO] Skipped chkdsk /scan (FileSystem=' + $chkRes.FileSystem + '; /scan is NTFS-only per Microsoft Learn).') 'DarkCyan'
+        Write-ToolkitLog ('  [INFO] Skipped chkdsk /scan (FileSystem=' + $chkRes.FileSystem + '; /scan is NTFS-only per Microsoft Learn).') 'DarkCyan'
     } elseif ($chkRes.ExitCode -eq 0) {
-        Write-ToolkitUI ('  [PASS] chkdsk ' + $env:SystemDrive + ' /scan completed with 0 errors (ExitCode=0).') 'Green'
+        Write-ToolkitLog ('  [PASS] chkdsk ' + $env:SystemDrive + ' /scan completed with 0 errors (ExitCode=0).') 'Green'
     } else {
         $critFlags++
-        Write-ToolkitUI ('  [FAIL] chkdsk ' + $env:SystemDrive + ' /scan reported filesystem issues (ExitCode=' + $chkRes.ExitCode + ').') 'Red'
-        Write-ToolkitUI ('         Recommended offline repair: chkdsk ' + $env:SystemDrive + ' /f (requires reboot).') 'Yellow'
+        Write-ToolkitLog ('  [FAIL] chkdsk ' + $env:SystemDrive + ' /scan reported filesystem issues (ExitCode=' + $chkRes.ExitCode + ').') 'Red'
+        Write-ToolkitLog ('         Recommended offline repair: chkdsk ' + $env:SystemDrive + ' /f (requires reboot).') 'Yellow'
     }
 
-    Set-RepairTaskbarProgress -State $(if ($critFlags -gt 0) { 2 } else { 1 }) -Percent 100
-    Write-ToolkitUI '' 'White'
-    Write-ToolkitUI '----------------------------------------------------------------------------' 'DarkCyan'
+    Set-ToolkitTaskbarProgress -State $(if ($critFlags -gt 0) { 2 } else { 1 }) -Percent 100
+    Write-ToolkitLog '' 'White'
+    Write-ToolkitLog '----------------------------------------------------------------------------' 'DarkCyan'
     if ($critFlags -gt 0) {
-        Write-ToolkitUI ('[CRITICAL] Disk health audit found ' + $critFlags + ' critical issue(s) and ' + $warnFlags + ' warning(s).') 'Red'
+        Write-ToolkitLog ('[CRITICAL] Disk health audit found ' + $critFlags + ' critical issue(s) and ' + $warnFlags + ' warning(s).') 'Red'
         $exitCode = 2
     } elseif ($warnFlags -gt 0) {
-        Write-ToolkitUI ('[WARN] Disk health audit completed with ' + $warnFlags + ' warning(s).') 'Yellow'
+        Write-ToolkitLog ('[WARN] Disk health audit completed with ' + $warnFlags + ' warning(s).') 'Yellow'
         $exitCode = 0
     } else {
-        Write-ToolkitUI '[PASS] All physical disks, SMART counters, NTFS volumes, and online chkdsk /scan are HEALTHY.' 'Green'
+        Write-ToolkitLog '[PASS] All physical disks, SMART counters, NTFS volumes, and online chkdsk /scan are HEALTHY.' 'Green'
         $exitCode = 0
     }
-    Write-ToolkitUI '----------------------------------------------------------------------------' 'DarkCyan'
+    Write-ToolkitLog '----------------------------------------------------------------------------' 'DarkCyan'
 } catch {
-    Set-RepairTaskbarProgress -State 2 -Percent 100
-    Write-Host ('[ERROR] Unhandled disk health audit error: ' + $_.Exception.Message) -ForegroundColor Red
-    if (Get-Command -Name 'Write-ToolkitDebug' -ErrorAction SilentlyContinue) {
-        Write-ToolkitDebug -Level 'ERROR' ($_.Exception.ToString())
-    }
+    Set-ToolkitTaskbarProgress -State 2 -Percent 100
+    Write-ToolkitLog ('[ERROR] Unhandled disk health audit error: ' + $_.Exception.Message) 'Red'
+    Write-ToolkitDebugOnly ('[ERROR] ' + $_.Exception.ToString())
     $exitCode = 1
 } finally {
-    Stop-ToolkitDebugLog -ExitCode $exitCode
-    Wait-ToolkitExitKey
-    Exit-RepairSessionGuards -ActivityPrefix 'Disk Health'
+    # Order: close the log/transcript, then restore QuickEdit + scrollback and replay
+    # the session output, then wait so the operator can scroll up and copy it.
+    Stop-ToolkitLog -ExitCode $exitCode
+    Exit-ToolkitSessionGuards
+    if ($env:TOOLKIT_NONINTERACTIVE -ne '1') {
+        Wait-ToolkitExitKey -PausedFlagPath $env:TOOLKIT_PAUSED_FLAG
+    }
 }
 exit $exitCode

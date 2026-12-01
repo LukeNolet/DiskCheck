@@ -7,15 +7,14 @@ function Invoke-SafeOnlineChkdskScan {
     $fsType = 'Unknown'
     try {
         $vol = Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $DriveLetter + "'") -ErrorAction SilentlyContinue
-        $fsType = [string](Get-SafeProp $vol 'FileSystem' 'Unknown')
+        $fsType = [string](Get-ToolkitSafeProperty -InputObject $vol -PropertyName 'FileSystem' -DefaultValue 'Unknown')
     } catch {}
     if ($fsType -ne 'NTFS') {
         return [PSCustomObject]@{ Skipped = $true; FileSystem = $fsType; ExitCode = 0 }
     }
-    $chkOut = @(& "$env:SystemRoot\System32\chkdsk.exe" $DriveLetter /scan 2>&1)
-    $chkRc  = $LASTEXITCODE
-    if (Get-Command -Name 'Write-ToolkitDebug' -ErrorAction SilentlyContinue) {
-        foreach ($cl in $chkOut) { Write-ToolkitDebug -Level 'DEBUG' ('[chkdsk /scan] ' + [string]$cl) }
-    }
+    # Invoke-ToolkitNativeCommand: stderr cannot throw NativeCommandError under ErrorActionPreference=Stop
+    $chkRes = Invoke-ToolkitNativeCommand -FilePath "$env:SystemRoot\System32\chkdsk.exe" -Arguments @($DriveLetter, '/scan')
+    $chkRc  = $chkRes.ExitCode
+    foreach ($cl in $chkRes.Output) { Write-ToolkitDebugOnly ('[DEBUG] [chkdsk /scan] ' + [string]$cl) }
     return [PSCustomObject]@{ Skipped = $false; FileSystem = $fsType; ExitCode = $chkRc }
 }

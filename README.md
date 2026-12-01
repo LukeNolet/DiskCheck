@@ -2,9 +2,11 @@
 
 This repository holds two things:
 
-1. **`disk-health/`**: the tool's scripts (v2.3.81 launcher, v2.3.82 docs) under their real names.
-2. **The audit web app** (`src/`, `index.html`): a React/Vite viewer. It serves hashed copies of
-   the same files from `public/assets/aistudio/`.
+1. **`disk-health/`**: the runnable tool (v2.4.0). Clone or download the repo and run
+   `disk-health\Invoke-SafeDiskHealthCheck.cmd`. It asks for UAC elevation itself.
+   The folder is self-contained, so you can also copy just `disk-health\` to another PC.
+2. **The audit web app** (`src/`, `index.html`): a React/Vite viewer. `public/assets/aistudio/`
+   holds its older v2.3.81 snapshot of the scripts and is not used to run the tool.
 
 ## Running the tool
 
@@ -12,16 +14,15 @@ This repository holds two things:
 disk-health\Invoke-SafeDiskHealthCheck.cmd [/ForcePS5] [/NoLog] [/NoWT] [/AllowScroll] [/NonInteractive]
 ```
 
-The launcher dot-sources the six checks in `disk-health\components\` and **requires** the shared
-toolkit core in `..\shared\` (`Toolkit-Common.ps1`, `Toolkit-DebugLog.ps1`,
-`Toolkit-SessionGuards.ps1`). That folder is not in this repo yet, so the launcher currently
-stops with `Missing required shared component`. The shared core is being built in
-`LukeNolet/Powershell-sub-components-`. It must provide `Get-SafeProp`, `Write-ToolkitUI`,
-`Write-ToolkitDebug`, `Initialize-ToolkitDebugLog`, `Stop-ToolkitDebugLog`,
-`Enter-RepairSessionGuards`, `Exit-RepairSessionGuards`, `Update-RepairProgressBar`,
-`Set-RepairTaskbarProgress` and `Wait-ToolkitExitKey`.
+| Folder | What it holds |
+| --- | --- |
+| `disk-health\components\` | The six disk-health checks |
+| `disk-health\shared\` | Shared sub-components v1.0.0, copied verbatim from `LukeNolet/Powershell-sub-components-`. Don't edit them here: change them in that repo, then copy them again. |
+| `disk-health\doc\` | README, CHANGELOG, technician guide PDF |
 
-## Keeping the two copies in sync
+Exit codes: `0` healthy or warnings only, `1` runtime error or UAC declined, `2` critical findings.
 
-`src/data/diskHealthFiles.test.ts` fails if any file in `disk-health/` differs from its copy in
-`public/assets/aistudio/` (`bun test src`).
+## Checks
+
+`bun test src` runs static checks on `disk-health/`: every file the launcher loads exists, every
+`Toolkit`/`DiskHealth` function called is defined, and scripts are ASCII with CRLF endings.

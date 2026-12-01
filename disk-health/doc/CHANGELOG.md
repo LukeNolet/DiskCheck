@@ -1,3 +1,11 @@
+## [2.4.0] - 2026-12-01
+
+### Changed (Shared Sub-Components & Runnable From a Clone)
+- **Runnable layout:** The launcher, components and docs now live in `disk-health/` under their real names (previously only hashed web-app copies in `public/assets/aistudio/`). The launcher no longer needs a `..\shared\` folder outside `disk-health/`; the previous `Toolkit-Common.ps1`, `Toolkit-DebugLog.ps1` and `Toolkit-SessionGuards.ps1` were never in any repository, so v2.3.81 stopped at startup with `Missing required shared component`.
+- **Shared sub-components v1.0.0:** Copied verbatim from `LukeNolet/Powershell-sub-components-` into `disk-health/shared/` and loaded in dependency order (`Toolkit-SafeHelpers`, `Toolkit-Log`, `Toolkit-ScrollbackReplay`, `Toolkit-SessionGuards`). Renamed calls: `Get-SafeProp` -> `Get-ToolkitSafeProperty`, `Write-ToolkitUI` -> `Write-ToolkitLog`, `Write-ToolkitDebug` -> `Write-ToolkitDebugOnly`, `Initialize-/Stop-ToolkitDebugLog` -> `Initialize-/Stop-ToolkitLog`, `Enter-/Exit-RepairSessionGuards` -> `Enter-/Exit-ToolkitSessionGuards`, `Set-RepairTaskbarProgress` -> `Set-ToolkitTaskbarProgress`. `Update-RepairProgressBar` has no shared equivalent and is now a local `Update-DiskHealthProgress` (window title + taskbar progress).
+- **No-scroll with copyable output:** The audit runs in the alternate screen buffer. At finish, error or Ctrl+C the `finally` block closes the log, restores QuickEdit and scrollback, replays the session output, then waits for ENTER/ESC (skipped with `/NonInteractive`). The wait now happens after the replay instead of before guard cleanup.
+- **Native command safety:** `fsutil dirty query`, `chkdsk /scan` and `manage-bde -status` now run through `Invoke-ToolkitNativeCommand`, so stderr output cannot raise a terminating `NativeCommandError` under `ErrorActionPreference = 'Stop'`.
+
 ## [2.3.82] - 2026-11-30
 
 ### Documentation & AI Instructions Only (Zero Code Logic Changes)
