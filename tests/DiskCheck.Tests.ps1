@@ -92,6 +92,7 @@ Describe 'Get-FsutilDirtyState' {
 Describe 'Invoke-SafeOnlineChkdskScan' {
     It 'skips a non-NTFS system drive' {
         Mock Get-CimInstance { [pscustomobject]@{ FileSystem = 'ReFS' } }
+        Mock Invoke-ToolkitProcessWithActivity { }
         $r = Invoke-SafeOnlineChkdskScan -DriveLetter 'C:'
         $r.Skipped | Should -BeTrue
         Should -Invoke Invoke-ToolkitProcessWithActivity -Times 0 -Exactly

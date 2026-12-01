@@ -7,6 +7,12 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 ## [3.2.0] - 2026-12-01
 
 ### Fixed
+- **Steps 3 and 5 stopped the whole check with "Argument types do not match".**
+  `Get-FixedVolumeDirtySummary` and `Get-RecentStorageIoEvents` built their result with
+  `New-Object System.Collections.Generic.List[object]` and returned `@($list)`. That list
+  comes back wrapped in a PSObject, and `@()` on it throws in Windows PowerShell 5.1 and
+  PowerShell 7 alike, so the volume, storage event and chkdsk steps never ran. Both now use
+  `[System.Collections.Generic.List[object]]::new()`. Found by the new Pester tests.
 - **No false "critical: 0% free" for volumes without a size.** A locked BitLocker data
   drive or an unformatted volume reports no capacity, which was counted as 0 percent free
   and made the whole check exit `2`. Free space is now "not readable" and a warning

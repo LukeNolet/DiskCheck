@@ -20,7 +20,7 @@ function Get-RecentStorageIoEvents {
         [int]$MaxPerProvider = 200
     )
     $since = (Get-Date).AddDays(-$Days)
-    $all = New-Object System.Collections.Generic.List[object]
+    $all = [System.Collections.Generic.List[object]]::new()
     foreach ($p in $script:DiskHealthEventProviders) {
         $filter = @{ LogName = 'System'; ProviderName = $p; Level = @(1, 2, 3); StartTime = $since }
         try {

@@ -2129,7 +2129,7 @@ function Get-FsutilDirtyState {
 }
 
 function Get-FixedVolumeDirtySummary {
-    $results = New-Object System.Collections.Generic.List[object]
+    $results = [System.Collections.Generic.List[object]]::new()
     [object[]]$vols = @(Get-CimInstance -ClassName Win32_Volume -Filter 'DriveType=3' -ErrorAction SilentlyContinue |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_.DriveLetter) } | Sort-Object DriveLetter)
     foreach ($v in $vols) {
@@ -2228,7 +2228,7 @@ function Get-RecentStorageIoEvents {
         [int]$MaxPerProvider = 200
     )
     $since = (Get-Date).AddDays(-$Days)
-    $all = New-Object System.Collections.Generic.List[object]
+    $all = [System.Collections.Generic.List[object]]::new()
     foreach ($p in $script:DiskHealthEventProviders) {
         $filter = @{ LogName = 'System'; ProviderName = $p; Level = @(1, 2, 3); StartTime = $since }
         try {
