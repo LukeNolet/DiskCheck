@@ -2,11 +2,11 @@
 
 ![OS](https://img.shields.io/badge/OS-Windows%2010%20%7C%20Windows%2011-0078D4?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell)
-![Release](https://img.shields.io/badge/Release-v3.0.0-blue)
+![Release](https://img.shields.io/badge/Release-v3.1.0-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-A read-only disk and storage health check for Windows. It looks at physical disk
-health, the drive reliability counters (temperature, wear, uncorrected errors), free
+A read-only disk and storage health check for Windows, written in PowerShell, for SSD,
+NVMe and hard drives. It looks at physical disk health, the drive reliability counters (temperature, wear, uncorrected errors), free
 space and the NTFS dirty bit on each fixed volume, BitLocker, recent storage driver
 and file system events, and runs an online `chkdsk /scan` on the Windows drive. It
 then gives one plain verdict. It never repairs, formats or changes a disk.
@@ -39,7 +39,7 @@ Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll]
 | 1 | Physical disks (`Get-PhysicalDisk`) | Health `Unhealthy` | Health `Warning` or `Unknown`, or no disks listed |
 | 2 | Reliability counters (`Get-StorageReliabilityCounter`) | Any uncorrected read or write errors | Wear 80% or more, temperature 65 C or more |
 | 3 | Fixed volumes | Dirty bit set, or less than 10% free | Less than 15% free, or dirty bit could not be read |
-| 4 | BitLocker (`Win32_EncryptableVolume`) | | (information only) |
+| 4 | BitLocker (shared `Toolkit-BitLockerStatus`: `Win32_EncryptableVolume`, then `Get-BitLockerVolume`) | | (information only) |
 | 5 | System log, last 14 days: critical, error and warning events from disk, Ntfs, stornvme, storahci, storport, volsnap | | Any such event |
 | 6 | `chkdsk C: /scan` (NTFS only, volume stays online) | Exit `3`: errors need an offline repair, or the disk could not be checked | Exit `1` (fixed) or `2` (cleanup pending) |
 
@@ -92,6 +92,9 @@ function is defined, no repair switches, ASCII and CRLF).
 - [chkdsk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk) - Microsoft Learn: `/scan` is NTFS only and runs online; exit codes 0 to 3; `/f` needs the volume locked.
 - [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: `fsutil dirty query` and what the dirty bit means.
 - [Win32_EncryptableVolume class](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) - Microsoft Learn: BitLocker `ProtectionStatus` and `ConversionStatus` values.
+- [Get-PhysicalDisk](https://learn.microsoft.com/en-us/powershell/module/storage/get-physicaldisk) - Microsoft Learn: `HealthStatus` and `OperationalStatus` of each physical disk.
+- [Get-WinEvent](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-winevent) - Microsoft Learn: storage and file system events with `-FilterHashtable`.
+- [Get-BitLockerVolume](https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume) - Microsoft Learn: BitLocker state when `Win32_EncryptableVolume` is not available.
 - [Get-StorageReliabilityCounter](https://learn.microsoft.com/en-us/powershell/module/storage/get-storagereliabilitycounter) - Microsoft Learn: temperature, errors, wear and power-on time counters.
 
 ## License

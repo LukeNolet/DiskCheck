@@ -72,11 +72,11 @@ export function ReferenceGuideView() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Windows 11 Safe Disk &amp; Storage Health Audit — Guide (v3.0.0)
+            Windows 11 Safe Disk &amp; Storage Health Audit — Guide (v3.1.0)
           </h1>
           <p className="mt-1 text-xs text-slate-500">
             Target: Windows 10 &amp; Windows 11 · Read-Only / Non-Destructive · PowerShell 7.x / 5.1
-            StrictMode 2.0 · Release v3.0.0
+            StrictMode 2.0 · Release v3.1.0
           </p>
         </div>
         <button
@@ -130,7 +130,7 @@ export function ReferenceGuideView() {
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-4">File</th>
                 <th className="py-3 px-4">Function</th>
-                <th className="py-3 px-4">Responsibility (Updated v3.0.0)</th>
+                <th className="py-3 px-4">Responsibility (Updated v3.1.0)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-xs">
@@ -159,17 +159,17 @@ Invoke-SafeDiskHealthCheck.cmd /?`}
         </div>
       </section>
 
-      {/* Scalable Vector Execution Flowchart (matching upgraded v3.0.0 pipeline) */}
+      {/* Scalable Vector Execution Flowchart (matching upgraded v3.1.0 pipeline) */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
         <h2 className="text-sm font-semibold text-slate-900">
-          High-Level Execution Flowchart (v3.0.0)
+          High-Level Execution Flowchart (v3.1.0)
         </h2>
         <div className="overflow-x-auto">
           <svg
             viewBox="0 0 880 570"
             className="w-full max-w-4xl mx-auto h-auto"
             role="img"
-            aria-label="High-level 6-stage execution flowchart for Invoke-SafeDiskHealthCheck.cmd v3.0.0"
+            aria-label="High-level 6-stage execution flowchart for Invoke-SafeDiskHealthCheck.cmd v3.1.0"
           >
             <defs>
               <marker
@@ -188,7 +188,7 @@ Invoke-SafeDiskHealthCheck.cmd /?`}
             {/* Start node */}
             <rect x="210" y="16" width="460" height="54" rx="27" fill="#EFF6FF" stroke="#1D4ED8" strokeWidth="1.5" />
             <text x="440" y="39" textAnchor="middle" fontSize="12.5" fontWeight="600" fill="#0F172A">
-              Start: Invoke-SafeDiskHealthCheck.cmd (v3.0.0)
+              Start: Invoke-SafeDiskHealthCheck.cmd (v3.1.0)
             </text>
             <text x="440" y="57" textAnchor="middle" fontSize="11" fill="#334155">
               Parse Switches (/?) -&gt; Signed UAC -&gt; Auto WT -&gt; Embedded components
