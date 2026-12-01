@@ -1,6 +1,6 @@
 {
-  "tool": "Windows 11 Safe Disk Health Check",
-  "launcherFiles": ["disk-health/Invoke-SafeDiskHealthCheck.cmd"],
-  "versionFiles": [],
-  "ignore": ["node_modules/", "dist/", "public/assets/aistudio/"]
+  "tool": "Safe Disk Health Check",
+  "launcherFiles": ["Invoke-SafeDiskHealthCheck.cmd"],
+  "versionFiles": ["CHANGELOG.md", "package.json"],
+  "ignore": ["node_modules/", "dist/"]
 }

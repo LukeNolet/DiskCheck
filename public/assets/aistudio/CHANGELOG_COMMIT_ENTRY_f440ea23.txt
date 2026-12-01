@@ -1,1 +1,0 @@
-docs(disk-health): fix README drift across all modules and expand Event Viewer [AI_INSTRUCTIONS] with exported CSV/companion file inventory and strict caution/verification rules without modifying code logic (v2.3.82)

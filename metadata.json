@@ -1,6 +1,6 @@
 {
-  "name": "Windows 11 Safe Disk Health Audit — Fix & Release Workbench",
-  "description": "Audit findings, side-by-side diffs, dry-run validation, and fixed v2.3.83 package export for the Windows 11 Safe Disk & Storage Health Audit toolkit.",
+  "name": "Safe Disk Health Check viewer",
+  "description": "Audit findings, side-by-side diffs, dry-run validation, and package export for the Windows 11 Safe Disk & Storage Health Audit toolkit.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

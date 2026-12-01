@@ -1,62 +1,99 @@
-# DiskCheck: Windows 11 Safe Disk & Storage Health Audit
+# Safe Disk Health Check for Windows 10 and Windows 11
 
-This repository holds two things:
+![OS](https://img.shields.io/badge/OS-Windows%2010%20%7C%20Windows%2011-0078D4?logo=windows)
+![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell)
+![Release](https://img.shields.io/badge/Release-v3.0.0-blue)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-1. **`disk-health/`**: the runnable tool (v2.4.0). Clone or download the repo and run
-   `disk-health\Invoke-SafeDiskHealthCheck.cmd`. It asks for UAC elevation itself.
-   The folder is self-contained, so you can also copy just `disk-health\` to another PC.
-2. **The audit web app** (`src/`, `index.html`): a React/Vite viewer. `public/assets/aistudio/`
-   holds its older v2.3.81 snapshot of the scripts and is not used to run the tool.
+A read-only disk and storage health check for Windows. It looks at physical disk
+health, the drive reliability counters (temperature, wear, uncorrected errors), free
+space and the NTFS dirty bit on each fixed volume, BitLocker, recent storage driver
+and file system events, and runs an online `chkdsk /scan` on the Windows drive. It
+then gives one plain verdict. It never repairs, formats or changes a disk.
 
-## Running the tool
+Use it before a Windows repair or feature update, or when a PC freezes, gets slow or
+logs disk errors.
+
+## How to run it
+
+Download `Invoke-SafeDiskHealthCheck.cmd` from the repository root and double-click it.
+It is one self-contained file and asks for administrator rights itself.
 
 ```
-disk-health\Invoke-SafeDiskHealthCheck.cmd [/ForcePS5] [/NoLog] [/NoWT] [/AllowScroll] [/NonInteractive]
+Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll] [/ForcePS5] [/?]
 ```
-
-| Folder | What it holds |
-| --- | --- |
-| `disk-health\components\` | The six disk-health checks |
-| `disk-health\shared\` | Shared sub-components v1.0.0, copied verbatim from `LukeNolet/Powershell-sub-components-`. Don't edit them here: change them in that repo, then copy them again. |
-| `disk-health\doc\` | README, CHANGELOG, technician guide PDF |
-
-Exit codes: `0` healthy or warnings only, `1` runtime error or UAC declined, `2` critical findings.
-
-## Checks
-
-`bun test src` runs static checks on `disk-health/`: every file the launcher loads exists, every
-`Toolkit`/`DiskHealth` function called is defined, and scripts are ASCII with CRLF endings.
-
-## Shared launcher, switches and exit codes
-
-The `.cmd` launcher part of `disk-health/Invoke-SafeDiskHealthCheck.cmd` is the shared **LAUNCHER v1** block from
-[Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-/tree/main/launcher),
-the same in every toolkit repo. Run any script with `/?` to list its switches.
 
 | Switch | Effect |
 | :--- | :--- |
-| `/ForcePS5` | Use Windows PowerShell 5.1 even if PowerShell 7 is installed |
-| `/NonInteractive` | No prompts or pauses; exits with code `1` instead of asking for UAC |
-| `/NoWT` | Stay in the current console instead of reopening in Windows Terminal |
+| `/NonInteractive` | No prompts or pauses (for scripts and remote tools) |
 | `/NoLog` | Do not write a log file |
-| `/AllowScroll` | Keep normal scrollback during the run (the no-scroll screen is the default) |
-| `/?` | Show usage and exit |
+| `/NoWT` | Stay in the current console instead of reopening in Windows Terminal |
+| `/AllowScroll` | Keep normal scrollback during the run |
+| `/ForcePS5` | Use Windows PowerShell 5.1 even when PowerShell 7 is installed |
+| `/?` | Show usage |
 
-Switches accept `/` or `-` and are forwarded through UAC and the Windows Terminal handoff.
-Unknown switches print a warning instead of being ignored silently. UAC defaults to
-**Yes** after 60 seconds.
+## What it checks
 
-Standard exit codes: `0` OK or warnings only, `1` script error / not admin / UAC
-declined / payload marker missing / PowerShell not found, `2` blocked or critical
-finding, `3` and up tool-specific. DiskCheck uses `2` for a critical disk finding.
+| Step | Check | Critical | Warning |
+| :--- | :--- | :--- | :--- |
+| 1 | Physical disks (`Get-PhysicalDisk`) | Health `Unhealthy` | Health `Warning` or `Unknown`, or no disks listed |
+| 2 | Reliability counters (`Get-StorageReliabilityCounter`) | Any uncorrected read or write errors | Wear 80% or more, temperature 65 C or more |
+| 3 | Fixed volumes | Dirty bit set, or less than 10% free | Less than 15% free, or dirty bit could not be read |
+| 4 | BitLocker (`Win32_EncryptableVolume`) | | (information only) |
+| 5 | System log, last 14 days: critical, error and warning events from disk, Ntfs, stornvme, storahci, storport, volsnap | | Any such event |
+| 6 | `chkdsk C: /scan` (NTFS only, volume stays online) | Exit `3`: errors need an offline repair, or the disk could not be checked | Exit `1` (fixed) or `2` (cleanup pending) |
 
-If the run ends while the no-scroll screen is active (for example PowerShell is
-killed), the launcher restores the normal screen and prints the captured output so it
-can still be scrolled and copied.
+Many USB enclosures and RAID controllers do not report reliability counters; the check
+says so instead of guessing.
 
-Every pull request runs `.github/workflows/verify-toolkit.yml`: `tools/verify-toolkit.mjs`
-(ASCII and CRLF, launcher block identical to `tools/launcher-block.cmd`, versions in
-agreement, known-bad patterns) and `tools/Test-ToolkitLaunchers.ps1` on Windows
-(`/?` smoke test, every payload and `.ps1` parsed with PowerShell 5.1 and 7). To pick
-up a new launcher version, copy `launcher/launcher-block.cmd` from the sub-components
-repo to `tools/` and run `node tools/sync-launcher.mjs`.
+**If it reports a critical finding:** back up your data first. For a file system
+finding, run `chkdsk C: /f` yourself afterwards and restart. The tool does not do this
+for you.
+
+## Exit codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | Healthy, or warnings only |
+| `1` | Error while checking, not administrator, or UAC declined |
+| `2` | At least one critical finding |
+
+## Logs, running indicator and memory
+
+* **Log:** `logs\` next to the script, or `%PUBLIC%\Documents\SafeDiskHealthCheck-Logs`.
+* **Running indicator:** `[HH:mm:ss] Step N of 6` lines, a window title such as
+  `[/ RUNNING 01:42 6/6 37%] Disk health check - Online chkdsk C: /scan`, and Windows
+  Terminal taskbar progress. During `chkdsk /scan` the percent follows chkdsk's own output.
+* **Memory:** a warning appears if less than 256 MB of RAM is free (512 MB recommended).
+  The check still runs.
+* **Window:** the screen does not scroll into empty space while it runs. At the end the
+  full output is printed again so you can scroll up and copy it (`/AllowScroll` turns this off).
+
+## Repository layout
+
+| Path | What it is |
+| :--- | :--- |
+| `Invoke-SafeDiskHealthCheck.cmd` | The tool. Standalone; the PowerShell inside is generated from `components\` |
+| `components\*.ps1` | The checks. Edit these, then run `node tools/sync-components.mjs` |
+| `components\shared\*.ps1` | Verbatim copies of [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-). Do not edit here |
+| `docs\Windows11_DiskHealth_Guide.pdf` | Technician guide |
+| `src\`, `index.html` | React/Vite viewer app |
+| `tools\` | Launcher sync, component sync and verification scripts |
+| `GEMINI.md` | Rules for AI assistants |
+
+Every pull request runs `tools/verify-toolkit.mjs` (ASCII, CRLF, shared launcher block,
+versions), `tools/sync-components.mjs --check`, and `tools/Test-ToolkitLaunchers.ps1` on
+Windows with Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7. `npm test`
+runs static checks on the tool (every embedded component exists, every called toolkit
+function is defined, no repair switches, ASCII and CRLF).
+
+## Sources
+
+- [chkdsk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk) - Microsoft Learn: `/scan` is NTFS only and runs online; exit codes 0 to 3; `/f` needs the volume locked.
+- [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: `fsutil dirty query` and what the dirty bit means.
+- [Win32_EncryptableVolume class](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) - Microsoft Learn: BitLocker `ProtectionStatus` and `ConversionStatus` values.
+- [Get-StorageReliabilityCounter](https://learn.microsoft.com/en-us/powershell/module/storage/get-storagereliabilitycounter) - Microsoft Learn: temperature, errors, wear and power-on time counters.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

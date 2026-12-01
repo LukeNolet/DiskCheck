@@ -62,7 +62,7 @@ export default function App() {
             </button>
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-500 whitespace-nowrap hidden sm:inline">
-                disk-health
+                DiskCheck
               </span>
               <span aria-hidden="true" className="text-slate-300 hidden sm:inline">
                 /

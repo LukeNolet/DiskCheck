@@ -150,7 +150,7 @@ export function FileInspectorView({
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-mono text-sm font-semibold text-slate-900 truncate">
-                  disk-health/{activeFile.path}
+                  {activeFile.path}
                 </h2>
                 <div className="flex items-center gap-2 shrink-0">
                   <button

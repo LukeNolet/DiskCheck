@@ -1,3 +1,32 @@
+# Changelog
+
+All notable changes to the Safe Disk Health Check are listed here, newest first.
+
+## [3.0.0] - 2026-12-01
+
+### Changed (breaking)
+- **One standalone file in the repository root.** `Invoke-SafeDiskHealthCheck.cmd` now carries every component inside it, so it runs on its own after a single download. `disk-health/` is gone: the PowerShell source is in `components/` (shared toolkit copies in `components/shared/`), the guide PDF is in `docs/`, this changelog is in the root. `tools/sync-components.mjs` copies `components/` into the `.cmd` and CI checks they match.
+- Logs now go to `logs\` next to the script (or `%PUBLIC%\Documents\SafeDiskHealthCheck-Logs`).
+
+### Added
+- Running indicator from the shared `Toolkit-Activity` component: `[HH:mm:ss] Step N of 6` lines, a window-title heartbeat with elapsed time, and taskbar progress. During `chkdsk /scan` the indicator follows chkdsk's own percent output, so the window never looks frozen.
+- Free-memory warning at start (256 MB minimum, 512 MB recommended). It never blocks.
+- `LICENSE` (MIT), `GEMINI.md` for AI assistants, a Sources section in the README.
+- 32-bit Windows PowerShell 5.1 run in the Windows CI job.
+
+### Fixed
+- **Storage events could be missed.** The old query asked for event IDs 1, 7, 17, 18, 19, 51, 55, 98, 129, 153 and 157 from every source with a 250-event cap and then filtered by source, so common ID 1 and 7 events from other sources could fill the cap. Each storage source (disk, Ntfs, Microsoft-Windows-Ntfs, stornvme, storahci, storport, volsnap) is now queried on its own for critical, error and warning levels. Ntfs events from `Microsoft-Windows-Ntfs` were not matched before. WHEA processor and PCI Express events are no longer counted as disk events.
+- **chkdsk exit codes:** any non-zero code was "critical". Now `0` no errors, `1` fixed and `2` cleanup pending are warnings, `3` (errors need an offline repair, or the disk could not be checked) is critical, as documented by Microsoft.
+- **Unknown disk health** was counted as critical; only `Unhealthy` is critical now, `Unknown` is a warning.
+- **Dirty bit fallback:** `fsutil dirty query` ran but its result was never used. It is now used when `Win32_Volume.DirtyBitSet` is not reported. An unverified dirty bit is a warning.
+- **BitLocker** status now comes from `Win32_EncryptableVolume` (works in every display language); `manage-bde -status` text is only a fallback.
+- Uncorrected read/write error counts that a controller does not report are shown as `N/A` instead of `0`.
+- The exit code is returned through `$global:TOOLKIT_EXIT_CODE` like every other toolkit script.
+- Native tools are started from `[Environment]::SystemDirectory`, which is correct under 32-bit and 64-bit PowerShell.
+
+### Removed
+- `disk-health/`, `CHANGELOG_COMMIT_ENTRY.txt` and the stale hashed copies in `public/assets/aistudio/`.
+
 ## [2.4.0] - 2026-12-01
 
 ### Changed (Shared Sub-Components & Runnable From a Clone)
