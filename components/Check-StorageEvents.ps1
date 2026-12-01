@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-StorageEvents
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-Log.ps1 (Write-ToolkitDebugOnly)
 # Purpose   : Critical, error and warning events from the storage drivers and
@@ -14,7 +14,7 @@ Set-StrictMode -Version 2.0
 # "Ntfs" source and "Microsoft-Windows-Ntfs".
 $script:DiskHealthEventProviders = @('disk', 'Ntfs', 'Microsoft-Windows-Ntfs', 'stornvme', 'storahci', 'storport', 'volsnap')
 
-function Get-RecentStorageIoEvents {
+function Get-DcRecentStorageIoEvents {
     param(
         [int]$Days = 14,
         [int]$MaxPerProvider = 200

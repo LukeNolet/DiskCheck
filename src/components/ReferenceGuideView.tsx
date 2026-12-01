@@ -3,37 +3,37 @@ import { ExternalLink, Printer } from 'lucide-react';
 const COMPONENT_ROWS = [
   {
     file: 'Check-PhysicalDisks.ps1',
-    fn: 'Get-PhysicalDiskSummary',
+    fn: 'Get-DcPhysicalDiskSummary',
     responsibility:
       'Queries Get-PhysicalDisk with natural numeric DeviceId sorting and inspects HealthStatus plus OperationalStatus arrays (Predictive Failure, Degraded, Lost Communication).',
   },
   {
     file: 'Check-StorageReliability.ps1',
-    fn: 'Get-DiskReliabilitySummary',
+    fn: 'Get-DcDiskReliabilitySummary',
     responsibility:
       'Reads SMART Temperature, TemperatureMax, Wear %, UInt64 Uncorrected Read/Write Errors, and Power-On Hours; returns N/A instead of fabricated 0 on unsupported controllers.',
   },
   {
     file: 'Check-VolumesDirtyBit.ps1',
-    fn: 'Get-FixedVolumeDirtySummary',
+    fn: 'Get-DcFixedVolumeDirtySummary',
     responsibility:
       'Computes raw-byte Free Space %, safely skips 0-capacity locked/RAW volumes, and combines locale-independent Win32_Volume.DirtyBitSet with stderr-safe fsutil dirty query fallback.',
   },
   {
     file: 'Check-BitLockerStatus.ps1',
-    fn: 'Get-SystemDriveBitLockerSummary',
+    fn: 'Get-DcSystemDriveBitLockerSummary',
     responsibility:
       'Queries locale-independent Win32_EncryptableVolume CIM (ProtectionStatus + GetConversionStatus) with manage-bde -status fallback; flags suspended/paused encryption.',
   },
   {
     file: 'Check-StorageEvents.ps1',
-    fn: 'Get-RecentStorageIoEvents',
+    fn: 'Get-DcRecentStorageIoEvents',
     responsibility:
       'Executes server-side XPath FilterXml across disk, Ntfs, Microsoft-Windows-Ntfs, stornvme, storahci, volsnap, and WHEA-Logger (Levels 1–3, 14 days); separates query errors from clean 0-event results.',
   },
   {
     file: 'Invoke-OnlineChkdsk.ps1',
-    fn: 'Invoke-SafeOnlineChkdskScan',
+    fn: 'Invoke-DcOnlineChkdskScan',
     responsibility:
       'Normalizes DriveLetter, verifies NTFS via Win32_Volume + DriveInfo fallback, guards chkdsk /scan 2>&1 against stderr termination, and decodes Microsoft Learn exit codes 0–3.',
   },

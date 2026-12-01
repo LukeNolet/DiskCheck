@@ -37,6 +37,11 @@ are the source of truth. Copies in a web app, AI Studio project or chat may be s
 
 ## How the code is built
 
+- Every function this tool defines uses the `Dc` noun prefix (`Get-DcPhysicalDiskSummary`),
+  set as `functionPrefix` in `toolkit.json` and checked by `tools/verify-toolkit.mjs`.
+  Module files never call `exit`. `Invoke-DcChecks` is the host entry (work only, returns a
+  result); `Invoke-DcTool` is the standalone session. Rules: shared `docs/ARCHITECTURE.md`.
+
 - The `.cmd` is the shared `LAUNCHER v1` block (never edited here), then
   `#===PS1_START===`, then the components pasted between
   `# >>> COMPONENT <path>` and `# <<< COMPONENT <path>` lines.

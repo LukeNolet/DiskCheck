@@ -34,6 +34,26 @@ Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll]
 | `/ForcePS5` | Use Windows PowerShell 5.1 even when PowerShell 7 is installed |
 | `/?` | Show usage |
 
+## Before the checks: dependency check
+
+Before step 1 the tool checks that this PC can run it, using the shared
+`Toolkit-DependencyCheck` component, and prints one line per problem with an
+`Action:` line that says what to do:
+
+| Item | Result when missing | Action shown |
+| :--- | :--- | :--- |
+| Windows 10 or later (build 10240+) | Stops, exit `1` | Use a supported Windows version |
+| Administrator | Stops, exit `1` | Run as administrator |
+| PowerShell 5.1 or later, FullLanguage mode | Stops, exit `1` | Update Windows / ask the administrator to allow the tool |
+| `Get-CimInstance`, `Get-WinEvent`, `chkdsk.exe`, `fsutil.exe` | Stops, exit `1` | `/ForcePS5` under PowerShell 7, otherwise repair Windows |
+| `Get-PhysicalDisk`, `Get-StorageReliabilityCounter` | Warning; the disk and counter steps report nothing | none needed |
+| 32-bit PowerShell on 64-bit Windows | Warning | Start from the `.cmd`, which opens 64-bit PowerShell |
+| Server Core | Information | Copy the log to a PC with a desktop |
+| PowerShell 7 | Information, or a warning when the installed 7.x is out of support | Whether it can be installed safely on this PC, and the exact command (`winget install --id Microsoft.PowerShell --source winget --installer-type wix` on Windows 10/11). It is optional: the tool runs on Windows PowerShell 5.1 |
+
+One file covers every supported Windows version, so DiskCheck has no separate
+compatibility edition.
+
 ## What it checks
 
 | Step | Check | Critical | Warning |
@@ -77,7 +97,7 @@ for you.
 | Code | Meaning |
 | :--- | :--- |
 | `0` | Healthy, or warnings only |
-| `1` | Error while checking, not administrator, or UAC declined |
+| `1` | Error while checking, not administrator, UAC declined, or the dependency check found a blocker |
 | `2` | At least one critical finding |
 
 When the script was started without Administrator rights and you accept the UAC prompt,
@@ -104,7 +124,8 @@ Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
 | Path | What it is |
 | :--- | :--- |
 | `Invoke-SafeDiskHealthCheck.cmd` | The tool. Standalone; the PowerShell inside is generated from `components\` |
-| `components\*.ps1` | The checks. Edit these, then run `node tools/sync-components.mjs` |
+| `components\*.ps1` | The checks, one job per file. Edit these, then run `node tools/sync-components.mjs`. Every function uses the `Dc` prefix (`functionPrefix` in `toolkit.json`, enforced by `tools/verify-toolkit.mjs`), so these files can be embedded next to other tools' modules |
+| `components\DiskHealth-Main.ps1` | Two entry points. `Invoke-DcTool` is the standalone run (log, session guards, dependency check, running indicator, then the checks). `Invoke-DcChecks` runs the six checks only and returns `Tool`, `ExitCode`, `Result`, `Critical` and `Warnings`, so a host script (Event Viewer, a future all-in-one script) can run the disk checks inside its own session. See [ARCHITECTURE.md](https://github.com/LukeNolet/Powershell-sub-components-/blob/main/docs/ARCHITECTURE.md) |
 | `components\shared\*.ps1` | Verbatim copies of [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-). Do not edit here |
 | `docs\Windows11_DiskHealth_Guide.pdf` | Technician guide |
 | `tests\DiskCheck.Tests.ps1`, `tests\Invoke-PesterTests.ps1` | Pester 5 unit tests (disks, volumes, chkdsk and fsutil mocked; on Windows one read-only FSCTL dirty-bit query of the system drive runs). Run `powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-PesterTests.ps1` |
@@ -122,6 +143,8 @@ function is defined, no repair switches, ASCII and CRLF).
 ## Sources
 
 - [chkdsk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk) - Microsoft Learn: `/scan` is NTFS only and runs online; exit codes 0 to 3; `/f` needs the volume locked.
+- [Install PowerShell 7 on Windows](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows) - Microsoft Learn: PowerShell 7 installs side by side with Windows PowerShell 5.1, x64 and Arm64 packages, and the winget and MSI commands the dependency check shows.
+- [PowerShell Support Lifecycle](https://learn.microsoft.com/en-us/powershell/scripting/install/powershell-support-lifecycle) - Microsoft Learn: which PowerShell 7 releases are still supported, used for the dependency check's PowerShell 7 advice.
 - [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: `fsutil dirty query`, its "is dirty" / "is not dirty" output, and what the dirty bit means.
 - [FSCTL_IS_VOLUME_DIRTY](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_is_volume_dirty) - Microsoft Learn: the control code that returns the dirty flag (`VOLUME_IS_DIRTY`) of a volume handle, used when `Win32_Volume` does not report it.
 - [Win32_EncryptableVolume class](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) - Microsoft Learn: BitLocker `ProtectionStatus` and `ConversionStatus` values.

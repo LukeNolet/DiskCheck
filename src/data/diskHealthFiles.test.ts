@@ -21,9 +21,9 @@ test('SessionGuards is embedded after its ScrollbackReplay dependency', () => {
   assert.ok(i >= 0 && j > i);
 });
 
-test('every Toolkit/DiskHealth function called in the payload is defined in it', () => {
+test('every Toolkit/Dc function called in the payload is defined in it', () => {
   const defined = new Set([...payload.matchAll(/^\s*function\s+([A-Za-z]+-[A-Za-z0-9]+)/gm)].map((m) => m[1]));
-  const called = new Set([...payload.matchAll(/\b([A-Z][a-z]+-(?:Toolkit|DiskHealth)[A-Za-z0-9]*)\b/g)].map((m) => m[1]));
+  const called = new Set([...payload.matchAll(/\b([A-Z][a-z]+-(?:Toolkit|Dc)[A-Za-z0-9]*)\b/g)].map((m) => m[1]));
   for (const name of called) assert.ok(defined.has(name), `${name} is called but never defined`);
 });
 

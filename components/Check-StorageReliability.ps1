@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-StorageReliability
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-SafeHelpers.ps1, Toolkit-Log.ps1
 # Purpose   : Read the storage reliability counters (Get-StorageReliabilityCounter)
@@ -10,7 +10,7 @@
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-DiskReliabilitySummary {
+function Get-DcDiskReliabilitySummary {
     param([Parameter(Mandatory = $true)]$PhysicalDisk)
     try {
         $rel = Get-StorageReliabilityCounter -PhysicalDisk $PhysicalDisk -ErrorAction Stop
@@ -28,7 +28,7 @@ function Get-DiskReliabilitySummary {
     }
 }
 
-function Get-DiskReliabilityLevel {
+function Get-DcDiskReliabilityLevel {
     # Uncorrected read/write errors are critical. Wear at 80 percent or more, or a
     # temperature of 65 C or more, is a warning. Values that are not numbers are ignored.
     param($Reliability)

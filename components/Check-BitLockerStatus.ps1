@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : Check-BitLockerStatus
-# Version   : 3.3.0
+# Version   : 3.4.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: components/shared/Toolkit-BitLockerStatus.ps1 (Get-ToolkitBitLockerState)
 # Purpose   : One readable line about BitLocker / device encryption on a volume
@@ -11,7 +11,7 @@
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-SystemDriveBitLockerSummary {
+function Get-DcSystemDriveBitLockerSummary {
     param([string]$MountPoint = $env:SystemDrive)
     $b = Get-ToolkitBitLockerState -MountPoint $MountPoint
     if (-not $b.Found) {
