@@ -4,6 +4,18 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-02
+
+### Changed
+- Logging is in the `logs` folder next to the script only (no `%PUBLIC%` fallback), very
+  detailed (environment snapshot, commands, errors with stack), not shown in the terminal;
+  the last 20 runs are kept.
+- The dependency check states the Administrator need with the shared `-Admin 'Required'`
+  mode (same behavior).
+- Shared components, launcher (elevated Windows Terminal opened directly, one window hop
+  fewer), verify tools and workflow synced to Powershell-sub-components- 1.9.0; PowerShell
+  5.1 syntax lint added to CI.
+
 ## [3.4.0] - 2026-12-01
 
 Modular build and dependency check (Powershell-sub-components 1.6.0).

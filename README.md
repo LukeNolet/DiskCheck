@@ -110,7 +110,7 @@ Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
 
 ## Logs, running indicator and memory
 
-* **Log:** `logs\` next to the script, or `%PUBLIC%\Documents\SafeDiskHealthCheck-Logs`.
+* **Logs:** `logs\` next to the script only, never shown in the terminal: a very detailed debug log (environment snapshot, commands with exit codes and durations, errors with stack) plus a transcript; the last 20 runs are kept. If the script folder is not writable the script runs without a log.
 * **Running indicator:** `[HH:mm:ss] Step N of 6` lines, a window title such as
   `[/ RUNNING 01:42 6/6 37%] Disk health check - Online chkdsk C: /scan`, and Windows
   Terminal taskbar progress. During `chkdsk /scan` the percent follows chkdsk's own output.
