@@ -19,7 +19,7 @@ function Invoke-DcOnlineChkdskScan {
     try {
         $vol = Get-CimInstance -ClassName Win32_Volume -Filter ("DriveLetter='" + $DriveLetter + "'") -ErrorAction SilentlyContinue
         $fsType = [string](Get-ToolkitSafeProperty -InputObject $vol -PropertyName 'FileSystem' -DefaultValue 'Unknown')
-    } catch {}
+    } catch { if (Get-Command Write-ToolkitDebugOnly -ErrorAction Ignore) { Write-ToolkitDebugOnly ('[DEBUG] Invoke-DcOnlineChkdskScan: ' + $_.Exception.Message) } }
     if ($fsType -ne 'NTFS') {
         return [PSCustomObject]@{ Skipped = $true; FileSystem = $fsType; ExitCode = 0; Level = 'OK'; Meaning = 'skipped' }
     }
