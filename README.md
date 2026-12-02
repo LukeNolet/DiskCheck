@@ -37,6 +37,9 @@ Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll]
 
 ## Before the checks: dependency check
 
+<details>
+<summary>Before the checks: dependency check (click to expand)</summary>
+
 Before step 1 the tool checks that this PC can run it, using the shared
 `Toolkit-DependencyCheck` component, and prints one line per problem with an
 `Action:` line that says what to do:
@@ -54,6 +57,8 @@ Before step 1 the tool checks that this PC can run it, using the shared
 
 One file covers every supported Windows version, so DiskCheck has no separate
 compatibility edition.
+
+</details>
 
 ## What it checks
 
@@ -95,6 +100,9 @@ for you.
 
 ## Exit codes
 
+<details>
+<summary>Exit codes (click to expand)</summary>
+
 | Code | Meaning |
 | :--- | :--- |
 | `0` | Healthy, or warnings only |
@@ -114,7 +122,12 @@ scheduled task needs the real code. Each run also deletes the toolkit's own temp
 in `%TEMP%` (`tk_paused_*`, `tk_replay_*`, `tk_proc_*`) that are more than a day old, which
 Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
 
+</details>
+
 ## Logs, running indicator and memory
+
+<details>
+<summary>Logs, running indicator and memory (click to expand)</summary>
 
 * **Logs:** `logs\` next to the script only, never shown in the terminal: a very detailed debug log (environment snapshot, commands with exit codes and durations, errors with stack) plus a transcript; the last 20 runs are kept. If the script folder is not writable the script runs without a log.
 * **Running indicator:** `[HH:mm:ss] Step N of 6` lines, a window title such as
@@ -125,7 +138,12 @@ Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
 * **Window:** the screen does not scroll into empty space while it runs. At the end the
   full output is printed again so you can scroll up and copy it (`/AllowScroll` turns this off).
 
+</details>
+
 ## Repository layout
+
+<details>
+<summary>Repository layout (click to expand)</summary>
 
 | Path | What it is |
 | :--- | :--- |
@@ -145,7 +163,12 @@ Windows with Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7, and
 runs static checks on the tool (every embedded component exists, every called toolkit
 function is defined, no repair switches, ASCII and CRLF).
 
+</details>
+
 ## Sources
+
+<details>
+<summary>Sources (click to expand)</summary>
 
 - [chkdsk](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk) - Microsoft Learn: `/scan` is NTFS only and runs online; exit codes 0 to 3; `/f` needs the volume locked.
 - [Install PowerShell 7 on Windows](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows) - Microsoft Learn: PowerShell 7 installs side by side with Windows PowerShell 5.1, x64 and Arm64 packages, and the winget and MSI commands the dependency check shows.
@@ -157,6 +180,8 @@ function is defined, no repair switches, ASCII and CRLF).
 - [Get-WinEvent](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-winevent) - Microsoft Learn: storage and file system events with `-FilterHashtable`.
 - [Get-BitLockerVolume](https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume) - Microsoft Learn: BitLocker state when `Win32_EncryptableVolume` is not available.
 - [Get-StorageReliabilityCounter](https://learn.microsoft.com/en-us/powershell/module/storage/get-storagereliabilitycounter) - Microsoft Learn: temperature, errors, wear and power-on time counters.
+
+</details>
 
 ## License
 
