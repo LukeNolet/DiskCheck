@@ -32,6 +32,7 @@ Invoke-SafeDiskHealthCheck.cmd [/NonInteractive] [/NoLog] [/NoWT] [/AllowScroll]
 | `/NoWT` | Stay in the current console instead of reopening in Windows Terminal |
 | `/AllowScroll` | Keep normal scrollback during the run |
 | `/ForcePS5` | Use Windows PowerShell 5.1 even when PowerShell 7 is installed |
+| `/AllowPreview` | Use PowerShell 7 preview (pre-release) without asking when no stable PowerShell 7 exists |
 | `/?` | Show usage |
 
 ## Before the checks: dependency check
@@ -49,7 +50,7 @@ Before step 1 the tool checks that this PC can run it, using the shared
 | `Get-PhysicalDisk`, `Get-StorageReliabilityCounter` | Warning; the disk and counter steps report nothing | none needed |
 | 32-bit PowerShell on 64-bit Windows | Warning | Start from the `.cmd`, which opens 64-bit PowerShell |
 | Server Core | Information | Copy the log to a PC with a desktop |
-| PowerShell 7 | Information, or a warning when the installed 7.x is out of support | Whether it can be installed safely on this PC, and the exact command (`winget install --id Microsoft.PowerShell --source winget` on Windows 10/11). It is optional: the tool runs on Windows PowerShell 5.1. PowerShell 7 counts as installed whether it came from the MSI or the Microsoft Store: the launcher and the check look at the MSI path, the Store alias and package, and `pwsh` on `PATH`, and the report says which one was found. |
+| PowerShell 7 | Information, or a warning when the installed 7.x is out of support | Whether it can be installed safely on this PC, and the exact command (`winget install --id Microsoft.PowerShell --source winget` on Windows 10/11). It is optional: the tool runs on Windows PowerShell 5.1. PowerShell 7 counts as installed whether it came from the MSI or the Microsoft Store: the launcher and the check look at the MSI path, the Store alias and package, and `pwsh` on `PATH`, and the report says which one was found. Only PowerShell and Windows Terminal published by Microsoft are used (valid Microsoft signature, or the Microsoft Store package from publisher id `8wekyb3d8bbwe`); anything else is ignored with a warning. PowerShell **preview** is used only when no stable PowerShell 7 exists: the tool warns and asks first (default: Windows PowerShell 5.1), `/AllowPreview` skips the question, and a non-interactive run falls back to 5.1. |
 
 One file covers every supported Windows version, so DiskCheck has no separate
 compatibility edition.
