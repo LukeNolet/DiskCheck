@@ -1,6 +1,6 @@
 # ============================================================================
 # Component : DiskHealth-Main
-# Version   : 3.4.0
+# Version   : 3.5.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: every other component embedded in Invoke-SafeDiskHealthCheck.cmd
 # Purpose   : Entry points of the read-only disk health check.
@@ -118,7 +118,7 @@ function Invoke-DcTool {
     $nonInteractive = ($env:TOOLKIT_NONINTERACTIVE -eq '1')
     $exitCode = 1
     $result = 'Failed'
-    $env:LOG_FILE = [string](Initialize-ToolkitLog -PreferredDir $env:SCRIPT_DIR -Prefix 'SafeDiskHealthCheck' -FallbackFolderName 'SafeDiskHealthCheck-Logs')
+    $env:LOG_FILE = [string](Initialize-ToolkitLog -PreferredDir $env:SCRIPT_DIR -Prefix 'SafeDiskHealthCheck')
     try {
         [void](Enter-ToolkitSessionGuards -AllowScroll ($env:TOOLKIT_ALLOW_SCROLL -eq '1') -NonInteractive $nonInteractive)
         Write-ToolkitLog '============================================================================' 'Cyan'
@@ -131,7 +131,7 @@ function Invoke-DcTool {
 
         # Dependency check first: Windows 10 or later, Administrator, CIM, chkdsk and
         # fsutil are required; the Storage cmdlets only skip their checks when missing.
-        $dep = Test-ToolkitDependencies -ToolName 'Safe Disk Health Check' -MinimumBuild 10240 -RequireAdmin $true `
+        $dep = Test-ToolkitDependencies -ToolName 'Safe Disk Health Check' -MinimumBuild 10240 -Admin 'Required' `
             -Commands @('Get-CimInstance', 'Get-WinEvent') `
             -OptionalCommands @('Get-PhysicalDisk', 'Get-StorageReliabilityCounter') `
             -Programs @('chkdsk.exe', 'fsutil.exe')
