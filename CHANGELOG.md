@@ -4,6 +4,10 @@ All notable changes to the Safe Disk Health Check are listed here, newest first.
 
 ## [Unreleased]
 
+### Changed
+- Every previously empty `catch` in the tool modules now writes a debug line (function name and error message) to the log in the script folder, so swallowed errors are visible when diagnosing. No change to what the script does or shows.
+
+
 ## [3.5.0] - 2026-12-02
 
 ### Changed
