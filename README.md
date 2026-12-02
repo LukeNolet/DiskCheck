@@ -131,7 +131,6 @@ Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
 | `tests\DiskCheck.Tests.ps1`, `tests\Invoke-PesterTests.ps1` | Pester 5 unit tests (disks, volumes, chkdsk and fsutil mocked; on Windows one read-only FSCTL dirty-bit query of the system drive runs). Run `powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-PesterTests.ps1` |
 | `src\`, `index.html` | React/Vite viewer app: findings, simulator, file inspector with the original and fixed files, reference guide. `npm run dev` starts it |
 | `tools\` | Launcher sync, component sync and verification scripts |
-| `GEMINI.md` | Rules for AI assistants |
 
 Every pull request runs `tools/verify-toolkit.mjs` (ASCII, CRLF, shared launcher block,
 versions), `tools/sync-components.mjs --check`, and `tools/Test-ToolkitLaunchers.ps1` on
