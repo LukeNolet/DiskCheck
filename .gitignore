@@ -1,9 +1,33 @@
+# Dependencies & build output
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
+.vite/
+.cache/
+*.tsbuildinfo
+bun.lock
+bun.lockb
+
+# Local dev server & runtime logs
+server.js
+server.ts
 *.log
-.env*
-!.env.example
 /logs/
+.shared-upstream/
+
+# Environment & secrets
+.env*
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Google AI Studio & Gemini artifacts
+.aistudio/
+.gemini/
+.playwright-cli/
+metadata.json
+public/assets/aistudio/
+GEMINI.md
+

@@ -1,6 +1,0 @@
-{
-  "name": "Safe Disk Health Check viewer",
-  "description": "Audit findings, side-by-side diffs, dry-run validation, and package export for the Windows 11 Safe Disk & Storage Health Audit toolkit.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
