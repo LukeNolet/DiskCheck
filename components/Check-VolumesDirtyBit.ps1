@@ -10,17 +10,12 @@
 # ============================================================================
 Set-StrictMode -Version 2.0
 
-function Get-DcVolumeDirtyBitNative {
-    # Asks the file system directly with FSCTL_IS_VOLUME_DIRTY (DeviceIoControl on the
-    # volume handle \\.\C:). The answer is a flag, not text, so it is the same in every
-    # display language. Needs Administrator to open the volume. Returns $true, $false,
-    # or $null when the volume cannot be opened or the call fails.
-    param([string]$DriveLetter)
-    $dl = ([string]$DriveLetter).Trim().TrimEnd('\')
-    if ($dl -notmatch '^[A-Za-z]:$') { return $null }
-    try {
-        if (-not ('DiskCheck.VolumeDirtyNative' -as [type])) {
-            Add-Type -ErrorAction Stop -TypeDefinition @'
+function Invoke-DcVolumeDirtyNativeQuery {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$VolumePath)
+
+    if (-not ('DiskCheck.VolumeDirtyNative' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 namespace DiskCheck {
@@ -31,7 +26,6 @@ namespace DiskCheck {
         private static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr inBuf, uint inSize, out uint outBuf, uint outSize, out uint returned, IntPtr overlapped);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr h);
-        // Returns 1 dirty, 0 clean, -1 when the volume could not be opened or queried.
         public static int Query(string volumePath) {
             const uint GENERIC_READ = 0x80000000, SHARE_RW = 0x3, OPEN_EXISTING = 3;
             const uint FSCTL_IS_VOLUME_DIRTY = 0x00090078, VOLUME_IS_DIRTY = 0x1;
@@ -46,8 +40,17 @@ namespace DiskCheck {
     }
 }
 '@
-        }
-        $r = [DiskCheck.VolumeDirtyNative]::Query('\\.\' + $dl.ToUpperInvariant())
+    }
+    [DiskCheck.VolumeDirtyNative]::Query($VolumePath)
+}
+
+function Get-DcVolumeDirtyBitNative {
+    # Returns $true, $false, or $null when the volume cannot be queried.
+    param([string]$DriveLetter)
+    $dl = ([string]$DriveLetter).Trim().TrimEnd('\')
+    if ($dl -notmatch '^[A-Za-z]:$') { return $null }
+    try {
+        $r = Invoke-DcVolumeDirtyNativeQuery -VolumePath ('\\.\' + $dl.ToUpperInvariant())
     } catch {
         Write-ToolkitDebugOnly ('[DEBUG] FSCTL_IS_VOLUME_DIRTY ' + $dl + ' failed: ' + $_.Exception.Message)
         return $null

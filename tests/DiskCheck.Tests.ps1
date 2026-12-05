@@ -19,14 +19,22 @@ BeforeAll {
                      'DiskHealth-Main.ps1')) {
         . (Join-Path $comp $f)
     }
-    function Write-ToolkitDebugOnly { param($Message) }
-    function Write-ToolkitLog { param($Message, $Color) }
-    function Set-ToolkitActivityStep { param($Step, $Label) }
-    function Get-CimInstance { param($ClassName, $Namespace, $Filter, $ErrorAction) }
-    function Get-WinEvent { param($FilterHashtable, $MaxEvents, $ErrorAction) }
-    function Get-ToolkitBitLockerState { param($MountPoint) }
-    function Invoke-ToolkitProcessWithActivity { param($FilePath, $ArgumentList, $Label, [switch]$Quiet) }
-    function New-TestVolume($Dirty, $Pct) { [pscustomobject]@{ DirtyBitSet = $Dirty; FreePct = $Pct } }
+    function Write-ToolkitDebugOnly { param($Message) $null = $Message }
+    function Write-ToolkitLog { param($Message, $Color) $null = $Message; $null = $Color }
+    function Set-ToolkitActivityStep {
+        [CmdletBinding(SupportsShouldProcess = $true)]
+        param($Step, $Label)
+        $null = $PSCmdlet.ShouldProcess($Step, $Label)
+    }
+    function Get-ToolkitBitLockerState { param($MountPoint) $null = $MountPoint }
+    function Invoke-ToolkitProcessWithActivity {
+        param($FilePath, $ArgumentList, $Label, [switch]$Quiet)
+        $null = $FilePath
+        $null = $ArgumentList
+        $null = $Label
+        $null = $Quiet
+    }
+    function ConvertTo-TestVolume($Dirty, $Pct) { [pscustomobject]@{ DirtyBitSet = $Dirty; FreePct = $Pct } }
 }
 
 Describe 'Get-DcDiskHealthLevel' {
@@ -60,7 +68,7 @@ Describe 'Get-DcVolumeHealthLevel' {
         @{ Dirty = $null; Pct = 50; Level = 'Warning' }
         @{ Dirty = $null; Pct = $null; Level = 'Warning' }
         @{ Dirty = $false; Pct = 0; Level = 'Critical' }
-    ) { Get-DcVolumeHealthLevel -Volume (New-TestVolume $Dirty $Pct) | Should -Be $Level }
+    ) { Get-DcVolumeHealthLevel -Volume (ConvertTo-TestVolume $Dirty $Pct) | Should -Be $Level }
 }
 
 Describe 'Get-DcFixedVolumeDirtySummary' {
@@ -99,9 +107,19 @@ Describe 'Get-DcVolumeDirtyBitNative' {
         Get-DcVolumeDirtyBitNative -DriveLetter '\\?\Volume{x}' | Should -BeNullOrEmpty
         Get-DcVolumeDirtyBitNative -DriveLetter 'CC:' | Should -BeNullOrEmpty
     }
-    It 'returns $true, $false or $null for the system drive without throwing' -Skip:(-not $script:OnWindows) {
-        $r = Get-DcVolumeDirtyBitNative -DriveLetter $env:SystemDrive
-        ($null -eq $r -or $r -is [bool]) | Should -BeTrue
+    It 'maps native query result <NativeResult> to <Expected>' -TestCases @(
+        @{ NativeResult = 1; Expected = $true }
+        @{ NativeResult = 0; Expected = $false }
+        @{ NativeResult = -1; Expected = $null }
+    ) {
+        Mock Invoke-DcVolumeDirtyNativeQuery { $NativeResult }
+        $result = Get-DcVolumeDirtyBitNative -DriveLetter 'C:'
+        if ($null -eq $Expected) {
+            $result | Should -BeNullOrEmpty
+        } else {
+            $result | Should -Be $Expected
+        }
+        Should -Invoke Invoke-DcVolumeDirtyNativeQuery -Times 1 -Exactly -ParameterFilter { $VolumePath -eq '\\.\C:' }
     }
 }
 
