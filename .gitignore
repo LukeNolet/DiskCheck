@@ -10,6 +10,10 @@ bun.lock
 bun.lockb
 
 # Local dev server & runtime logs
+/src/
+/index.html
+/tsconfig.json
+/vite.config.ts
 server.js
 server.ts
 *.log
@@ -31,3 +35,4 @@ metadata.json
 public/assets/aistudio/
 GEMINI.md
 
+.serena/
